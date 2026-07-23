@@ -23,7 +23,7 @@ public enum DuckDBStoreError: Error {
     case unexpectedResult
 }
 
-private let isoFormatter: ISO8601DateFormatter = {
+let isoFormatter: ISO8601DateFormatter = {
     let fmt = ISO8601DateFormatter()
     fmt.formatOptions = [.withInternetDateTime]
     return fmt
@@ -140,6 +140,16 @@ public final class DuckDBControlChartStore {
             ))
         }
         return points
+    }
+
+    /// Parses CSV string and bulk-inserts data points for the given metric.
+    @discardableResult
+    public func importCSV(metricID: UUID, csvString: String) throws -> Int {
+        let rows = try CSVImporter.parse(csvString: csvString)
+        for (value, timestamp) in rows {
+            try createDataPoint(metricID: metricID, value: value, timestamp: timestamp)
+        }
+        return rows.count
     }
 
     public func getAllMetrics() throws -> [MetricRecord] {

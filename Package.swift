@@ -13,6 +13,10 @@ let package = Package(
             name: "ControlChartStore",
             targets: ["ControlChartStore"]
         ),
+        .library(
+            name: "ControlChartRendering",
+            targets: ["ControlChartRendering"]
+        ),
     ],
     dependencies: [
         .package(url: "https://github.com/duckdb/duckdb-swift", .upToNextMajor(from: .init(1, 0, 0))),
@@ -31,6 +35,14 @@ let package = Package(
         .testTarget(
             name: "ControlChartTests",
             dependencies: ["ControlChart"]
+        ),
+        .target(
+            name: "ControlChartRendering",
+            dependencies: ["ControlChart"]
+        ),
+        .testTarget(
+            name: "ControlChartRenderingTests",
+            dependencies: ["ControlChartRendering"]
         ),
         .testTarget(
             name: "ControlChartStoreTests",

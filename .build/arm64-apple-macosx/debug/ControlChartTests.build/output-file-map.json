@@ -1,0 +1,11 @@
+{
+  "": {
+    "swift-dependencies": "/Users/wernerlouw/Six-Sigma-Data-Analysis-App/.build/arm64-apple-macosx/debug/ControlChartTests.build/master.swiftdeps"
+  },
+  "/Users/wernerlouw/Six-Sigma-Data-Analysis-App/Tests/ControlChartTests/ControlChartEngineTests.swift": {
+    "dependencies": "/Users/wernerlouw/Six-Sigma-Data-Analysis-App/.build/arm64-apple-macosx/debug/ControlChartTests.build/ControlChartEngineTests.d",
+    "object": "/Users/wernerlouw/Six-Sigma-Data-Analysis-App/.build/arm64-apple-macosx/debug/ControlChartTests.build/ControlChartEngineTests.swift.o",
+    "swiftmodule": "/Users/wernerlouw/Six-Sigma-Data-Analysis-App/.build/arm64-apple-macosx/debug/ControlChartTests.build/ControlChartEngineTests~partial.swiftmodule",
+    "swift-dependencies": "/Users/wernerlouw/Six-Sigma-Data-Analysis-App/.build/arm64-apple-macosx/debug/ControlChartTests.build/ControlChartEngineTests.swiftdeps"
+  }
+}

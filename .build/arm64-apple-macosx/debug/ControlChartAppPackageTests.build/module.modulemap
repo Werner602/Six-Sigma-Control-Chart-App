@@ -1,0 +1,4 @@
+module ControlChartAppPackageTests {
+    header "/Users/wernerlouw/Six-Sigma-Data-Analysis-App/.build/arm64-apple-macosx/debug/ControlChartAppPackageTests.build/ControlChartAppPackageTests-Swift.h"
+    requires objc
+}

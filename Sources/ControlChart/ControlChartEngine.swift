@@ -10,6 +10,11 @@ public struct IMRResult {
     public let mrUCL: Double
     public let mrLCL: Double
 
+    /// Estimated sigma from moving range: σ̂ = MR̄ / d₂ (d₂ = 1.128 for n=2)
+    public var estimatedSigma: Double {
+        meanMovingRange / 1.128
+    }
+
     public init(
         centreLine: Double,
         ucl: Double,

@@ -1,2 +1,0 @@
-Apple Swift version 6.0 (swiftlang-6.0.0.7.6 clang-1600.0.24.1)
-Target: arm64-apple-macosx15.0

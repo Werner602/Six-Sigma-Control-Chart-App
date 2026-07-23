@@ -1,4 +1,0 @@
-module ControlChart {
-    header "/Users/wernerlouw/Six-Sigma-Data-Analysis-App/.build/arm64-apple-macosx/debug/ControlChart.build/ControlChart-Swift.h"
-    requires objc
-}

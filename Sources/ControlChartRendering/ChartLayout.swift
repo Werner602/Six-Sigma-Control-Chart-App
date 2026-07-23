@@ -2,6 +2,18 @@ import Foundation
 import CoreGraphics
 import ControlChart
 
+/// The six zones of a control chart (A, B, C above and below centre).
+public enum ChartZone: CaseIterable {
+    case plus3sigma  // Zone A+ (between +2σ and +3σ / UCL)
+    case plus2sigma  // Zone B+ (between +1σ and +2σ)
+    case plus1sigma  // Zone C+ (between CL and +1σ)
+    case minus1sigma // Zone C- (between CL and -1σ)
+    case minus2sigma // Zone B- (between -1σ and -2σ)
+    case minus3sigma // Zone A- (between -2σ and -3σ / LCL)
+}
+
+// MARK: - Individuals Chart Layout
+
 public struct ChartLayout {
 
     /// Margin from chart rect edges for first/last data point
@@ -10,14 +22,21 @@ public struct ChartLayout {
     public let chartRect: CGRect
     public let yAxisMin: CGFloat
     public let yAxisMax: CGFloat
+
     public let centreLineY: CGFloat
+    public let uclY: CGFloat
+    public let lclY: CGFloat
+    public let zoneBoundaries: [ChartZone: CGFloat]
     public let dataPointPositions: [CGPoint]
 
     public init(result: IMRResult, chartRect: CGRect) {
         self.chartRect = chartRect
 
+        let sigma = CGFloat(result.estimatedSigma)
+        let cl = CGFloat(result.centreLine)
+
         // Determine y-axis range with 10% padding
-        let allValues = result.values + [result.ucl, result.lcl]
+        let allValues = result.values + [result.lcl, result.ucl]
         let dataMin = CGFloat(allValues.min() ?? 0)
         let dataMax = CGFloat(allValues.max() ?? 1)
         let range = dataMax - dataMin
@@ -25,13 +44,24 @@ public struct ChartLayout {
         self.yAxisMin = dataMin - padding
         self.yAxisMax = dataMax + padding
 
-        // Centre line y-position
-        self.centreLineY = Self.valueToY(
-            CGFloat(result.centreLine),
-            yAxisMin: self.yAxisMin,
-            yAxisMax: self.yAxisMax,
-            chartRect: chartRect
-        )
+        // Compute Y positions for control limits and zone boundaries
+        self.uclY = Self.valueToY(CGFloat(result.ucl), yAxisMin: yAxisMin, yAxisMax: yAxisMax, chartRect: chartRect)
+        self.lclY = Self.valueToY(CGFloat(result.lcl), yAxisMin: yAxisMin, yAxisMax: yAxisMax, chartRect: chartRect)
+        self.centreLineY = Self.valueToY(cl, yAxisMin: yAxisMin, yAxisMax: yAxisMax, chartRect: chartRect)
+
+        let zone2PlusY = Self.valueToY(cl + 2 * sigma, yAxisMin: yAxisMin, yAxisMax: yAxisMax, chartRect: chartRect)
+        let zone1PlusY = Self.valueToY(cl + sigma, yAxisMin: yAxisMin, yAxisMax: yAxisMax, chartRect: chartRect)
+        let zone1MinusY = Self.valueToY(cl - sigma, yAxisMin: yAxisMin, yAxisMax: yAxisMax, chartRect: chartRect)
+        let zone2MinusY = Self.valueToY(cl - 2 * sigma, yAxisMin: yAxisMin, yAxisMax: yAxisMax, chartRect: chartRect)
+
+        self.zoneBoundaries = [
+            .plus3sigma: uclY,
+            .plus2sigma: zone2PlusY,
+            .plus1sigma: zone1PlusY,
+            .minus1sigma: zone1MinusY,
+            .minus2sigma: zone2MinusY,
+            .minus3sigma: lclY,
+        ]
 
         // Data point positions
         let count = result.values.count
@@ -46,19 +76,107 @@ public struct ChartLayout {
         var positions: [CGPoint] = []
         for (index, value) in result.values.enumerated() {
             let x = chartRect.minX + Self.pointMargin + xSpacing * CGFloat(index)
-            let y = Self.valueToY(
-                CGFloat(value),
-                yAxisMin: self.yAxisMin,
-                yAxisMax: self.yAxisMax,
-                chartRect: chartRect
-            )
+            let y = Self.valueToY(CGFloat(value), yAxisMin: yAxisMin, yAxisMax: yAxisMax, chartRect: chartRect)
             positions.append(CGPoint(x: x, y: y))
         }
         self.dataPointPositions = positions
     }
 
-    /// Convert a data value to a CG y-coordinate within the chart rect.
-    /// Higher values map to lower CG y (closer to top of chart).
+    /// Y position of the named sigma boundary (e.g., `.plus2sigma` returns the y-position of +2σ).
+    public func zoneY(_ zone: ChartZone) -> CGFloat {
+        zoneBoundaries[zone]!
+    }
+
+    /// The rectangle spanning the full chart width for a given zone.
+    /// Zone `.plus3sigma` is the topmost (between +2σ and chart top),
+    /// zone `.minus3sigma` is the bottommost (between -2σ and chart bottom).
+    public func zoneRect(_ zone: ChartZone) -> CGRect {
+        let zones = ChartZone.allCases
+        guard let idx = zones.firstIndex(of: zone) else { return .zero }
+
+        let topY: CGFloat
+        if idx == 0 {
+            topY = chartRect.minY
+        } else {
+            // Top of this zone = bottom of the zone above
+            topY = zoneBoundaries[zones[idx - 1]]!
+        }
+
+        let bottomY: CGFloat
+        if idx == zones.count - 1 {
+            bottomY = chartRect.maxY
+        } else {
+            bottomY = zoneBoundaries[zone]!
+        }
+        return CGRect(x: chartRect.minX, y: topY, width: chartRect.width, height: bottomY - topY)
+    }
+
+    private static func valueToY(
+        _ value: CGFloat,
+        yAxisMin: CGFloat,
+        yAxisMax: CGFloat,
+        chartRect: CGRect
+    ) -> CGFloat {
+        let normalized = (value - yAxisMin) / (yAxisMax - yAxisMin)
+        return chartRect.maxY - normalized * chartRect.height
+    }
+}
+
+// MARK: - Moving Range Chart Layout
+
+public struct MRLayout {
+
+    public static let pointMargin: CGFloat = 10
+
+    public let chartRect: CGRect
+    public let yAxisMin: CGFloat
+    public let yAxisMax: CGFloat
+    public let centreLineY: CGFloat
+    public let mrUCLY: CGFloat
+    public let mrLCLY: CGFloat
+    public let dataPointPositions: [CGPoint]
+
+    /// Number of data points on the individuals chart (used for x-spacing alignment).
+    private let individualsDataPointCount: Int
+
+    public init(result: IMRResult, chartRect: CGRect, individualsDataPointCount: Int? = nil) {
+        self.chartRect = chartRect
+        self.individualsDataPointCount = individualsDataPointCount ?? result.movingRanges.count
+
+        // MR chart y-axis starts at 0
+        let mrDataMax = max(CGFloat(result.movingRanges.max() ?? 0), CGFloat(result.mrUCL))
+        let range = mrDataMax
+        let padding = range == 0 ? 1.0 : range * 0.1
+        self.yAxisMin = 0
+        self.yAxisMax = mrDataMax + padding
+
+        self.centreLineY = Self.valueToY(CGFloat(result.meanMovingRange), yAxisMin: yAxisMin, yAxisMax: yAxisMax, chartRect: chartRect)
+        self.mrUCLY = Self.valueToY(CGFloat(result.mrUCL), yAxisMin: yAxisMin, yAxisMax: yAxisMax, chartRect: chartRect)
+        self.mrLCLY = Self.valueToY(CGFloat(result.mrLCL), yAxisMin: yAxisMin, yAxisMax: yAxisMax, chartRect: chartRect)
+
+        // Compute x-spacing matching the individuals chart's spacing
+        let individualsCount = self.individualsDataPointCount
+        let xSpacing: CGFloat
+        if individualsCount <= 1 {
+            xSpacing = 0
+        } else {
+            let availableWidth = chartRect.width - 2 * Self.pointMargin
+            xSpacing = availableWidth / CGFloat(individualsCount - 1)
+        }
+
+        // MR data points correspond to gaps between consecutive values.
+        // Position MR[i] halfway between value[i] and value[i+1].
+        var positions: [CGPoint] = []
+        for (index, mrValue) in result.movingRanges.enumerated() {
+            let x0 = chartRect.minX + Self.pointMargin + xSpacing * CGFloat(index)
+            let x1 = chartRect.minX + Self.pointMargin + xSpacing * CGFloat(index + 1)
+            let midX = (x0 + x1) / 2
+            let y = Self.valueToY(CGFloat(mrValue), yAxisMin: yAxisMin, yAxisMax: yAxisMax, chartRect: chartRect)
+            positions.append(CGPoint(x: midX, y: y))
+        }
+        self.dataPointPositions = positions
+    }
+
     private static func valueToY(
         _ value: CGFloat,
         yAxisMin: CGFloat,

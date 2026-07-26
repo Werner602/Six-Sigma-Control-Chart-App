@@ -38,9 +38,15 @@ public struct MetricDetailView: View {
 
                 // Chart
                 if let result = viewModel.chartResult {
-                    ChartView(result: result, specialCauses: viewModel.specialCauses)
-                        .frame(height: 320)
-                        .padding(.horizontal)
+                    InteractiveChartView(
+                        result: result,
+                        specialCauses: viewModel.specialCauses,
+                        dataPoints: viewModel.dataPoints,
+                        store: viewModel.store,
+                        metricID: viewModel.metricID
+                    )
+                    .frame(height: 350)
+                    .padding(.horizontal)
 
                     // Special cause summary
                     if !viewModel.specialCauses.isEmpty {

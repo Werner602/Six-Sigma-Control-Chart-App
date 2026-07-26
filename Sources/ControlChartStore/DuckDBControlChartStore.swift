@@ -234,6 +234,12 @@ public final class DuckDBControlChartStore {
         return rows.count
     }
 
+    public func metricCount() throws -> Int {
+        let result = try connection.query("SELECT COUNT(*) as cnt FROM metrics")
+        guard result.rowCount > 0 else { return 0 }
+        return result[0].cast(to: Int.self)[0] ?? 0
+    }
+
     public func getAllMetrics() throws -> [MetricRecord] {
         let result = try connection.query("SELECT id, name, unit, chart_type, strftime(created_at, '%Y-%m-%dT%H:%M:%S') || 'Z' as created_at FROM metrics ORDER BY created_at")
 

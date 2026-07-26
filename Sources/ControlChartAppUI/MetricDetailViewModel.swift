@@ -8,6 +8,7 @@ public final class MetricDetailViewModel: ObservableObject {
     @Published public var chartResult: IMRResult? = nil
     @Published public var dataPoints: [DataPointRecord] = []
     @Published public var specialCauses: [SpecialCauseFlag] = []
+    @Published public var suggestedChartType: ChartType? = nil
     @Published public var errorMessage: String? = nil
     @Published public var isLoading = false
 
@@ -20,6 +21,8 @@ public final class MetricDetailViewModel: ObservableObject {
         self.metricID = metricID
         self.store = store
     }
+
+    public var isPaidUser = false
 
     public func loadData() {
         isLoading = true
@@ -40,7 +43,10 @@ public final class MetricDetailViewModel: ObservableObject {
                 let values = dataPoints.map { $0.value }
                 let result = ControlChartEngine.computeIMR(values: values)
                 chartResult = result
-                specialCauses = RunRuleEvaluator.evaluate(result: result)
+                specialCauses = RunRuleEvaluator.evaluate(result: result, includeNelson: isPaidUser)
+
+                // Suggest chart type
+                suggestedChartType = ChartType.suggest(dataPoints: values)
             } else {
                 chartResult = nil
                 specialCauses = []

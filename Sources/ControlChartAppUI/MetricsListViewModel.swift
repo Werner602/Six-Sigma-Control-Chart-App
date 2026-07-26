@@ -30,8 +30,18 @@ public final class MetricsListViewModel: ObservableObject {
         isLoading = false
     }
 
+    public var isPaidUser = false
+    public static let freeMetricLimit = 3
+
     public func createMetric(name: String, unit: String) {
         do {
+            if !isPaidUser {
+                let count = try store.metricCount()
+                if count >= Self.freeMetricLimit {
+                    errorMessage = "Free tier limited to \(Self.freeMetricLimit) metrics. Subscribe for unlimited."
+                    return
+                }
+            }
             try store.createMetric(name: name, unit: unit)
             loadMetrics()
         } catch {

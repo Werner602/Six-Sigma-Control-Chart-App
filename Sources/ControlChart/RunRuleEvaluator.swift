@@ -30,7 +30,13 @@ public var spcCounter: Int { _spcCounter }
 
 public enum RunRuleEvaluator {
 
+    /// Evaluate Western Electric rules (free tier).
     public static func evaluate(result: IMRResult) -> [SpecialCauseFlag] {
+        evaluate(result: result, includeNelson: false)
+    }
+
+    /// Evaluate with option to include full Nelson set (paid tier).
+    public static func evaluate(result: IMRResult, includeNelson: Bool) -> [SpecialCauseFlag] {
         _spcCounter = 0
         var flags: [SpecialCauseFlag] = []
 
@@ -157,6 +163,116 @@ public enum RunRuleEvaluator {
                                 dataPointIndex: idx,
                                 value: result.values[idx],
                                 rule: "Rule 4 — 8 consecutive points below centre line"
+                            ))
+                        }
+                    }
+                }
+            }
+        }
+
+        // ====== Full Nelson Rules (paid tier) ======
+        guard includeNelson else { return flags }
+
+        // Nelson Rule 2: 9 consecutive points on same side of centre (vs 8 in Western Electric)
+        if result.values.count >= 9 {
+            for i in 0..<(result.values.count - 8) {
+                let windowAbove = Array(aboveCL[i..<(i + 9)])
+                if windowAbove.allSatisfy({ $0 }) {
+                    for offset in 0..<9 {
+                        let idx = i + offset
+                        if isNotAlreadyFlagged(flags, index: idx, rulePrefix: "Nelson 2") {
+                            flags.append(SpecialCauseFlag(
+                                spcID: nextSPCID(), dataPointIndex: idx, value: result.values[idx],
+                                rule: "Nelson Rule 2 — 9 consecutive points above centre line"
+                            ))
+                        }
+                    }
+                }
+                let windowBelow = Array(belowCL[i..<(i + 9)])
+                if windowBelow.allSatisfy({ $0 }) {
+                    for offset in 0..<9 {
+                        let idx = i + offset
+                        if isNotAlreadyFlagged(flags, index: idx, rulePrefix: "Nelson 2") {
+                            flags.append(SpecialCauseFlag(
+                                spcID: nextSPCID(), dataPointIndex: idx, value: result.values[idx],
+                                rule: "Nelson Rule 2 — 9 consecutive points below centre line"
+                            ))
+                        }
+                    }
+                }
+            }
+        }
+
+        // Nelson Rule 3: 6 consecutive points trending up or down
+        if result.values.count >= 6 {
+            for i in 0..<(result.values.count - 5) {
+                let window = Array(result.values[i..<(i + 6)])
+                let increasing = zip(window, window.dropFirst()).allSatisfy { $0.1 > $0.0 }
+                let decreasing = zip(window, window.dropFirst()).allSatisfy { $0.1 < $0.0 }
+                if increasing || decreasing {
+                    for offset in 0..<6 {
+                        let idx = i + offset
+                        if isNotAlreadyFlagged(flags, index: idx, rulePrefix: "Nelson 3") {
+                            flags.append(SpecialCauseFlag(
+                                spcID: nextSPCID(), dataPointIndex: idx, value: result.values[idx],
+                                rule: increasing ? "Nelson Rule 3 — 6 consecutive points increasing" : "Nelson Rule 3 — 6 consecutive points decreasing"
+                            ))
+                        }
+                    }
+                }
+            }
+        }
+
+        // Nelson Rule 4: 14 consecutive points alternating up and down
+        if result.values.count >= 14 {
+            for i in 0..<(result.values.count - 13) {
+                let window = Array(result.values[i..<(i + 14)])
+                let diffs = zip(window, window.dropFirst()).map { $0.1 - $0.0 }
+                let alternates = zip(diffs, diffs.dropFirst()).allSatisfy { $0.0 * $0.1 < 0 }
+                if alternates {
+                    for offset in 0..<14 {
+                        let idx = i + offset
+                        if isNotAlreadyFlagged(flags, index: idx, rulePrefix: "Nelson 4") {
+                            flags.append(SpecialCauseFlag(
+                                spcID: nextSPCID(), dataPointIndex: idx, value: result.values[idx],
+                                rule: "Nelson Rule 4 — 14 consecutive points alternating"
+                            ))
+                        }
+                    }
+                }
+            }
+        }
+
+        // Nelson Rule 7: 15 consecutive points within ±1σ of centre
+        if result.values.count >= 15 {
+            let within1s = result.values.map { abs($0 - result.centreLine) < sigma }
+            for i in 0..<(result.values.count - 14) {
+                let window = Array(within1s[i..<(i + 15)])
+                if window.allSatisfy({ $0 }) {
+                    for offset in 0..<15 {
+                        let idx = i + offset
+                        if isNotAlreadyFlagged(flags, index: idx, rulePrefix: "Nelson 7") {
+                            flags.append(SpecialCauseFlag(
+                                spcID: nextSPCID(), dataPointIndex: idx, value: result.values[idx],
+                                rule: "Nelson Rule 7 — 15 consecutive points within ±1σ"
+                            ))
+                        }
+                    }
+                }
+            }
+        }
+
+        // Nelson Rule 8: 8 consecutive points beyond ±1σ (on either side)
+        if result.values.count >= 8 {
+            let beyond1s = result.values.map { abs($0 - result.centreLine) > sigma }
+            for i in 0..<(result.values.count - 7) {
+                if beyond1s[i..<(i + 8)].allSatisfy({ $0 }) {
+                    for offset in 0..<8 {
+                        let idx = i + offset
+                        if isNotAlreadyFlagged(flags, index: idx, rulePrefix: "Nelson 8") {
+                            flags.append(SpecialCauseFlag(
+                                spcID: nextSPCID(), dataPointIndex: idx, value: result.values[idx],
+                                rule: "Nelson Rule 8 — 8 consecutive points beyond ±1σ"
                             ))
                         }
                     }

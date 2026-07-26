@@ -47,6 +47,7 @@ public struct MetricDetailView: View {
                     )
                     .frame(height: 350)
                     .padding(.horizontal)
+                    .zoomable()
 
                     // Special cause summary
                     if !viewModel.specialCauses.isEmpty {

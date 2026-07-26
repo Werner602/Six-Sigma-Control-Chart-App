@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "ControlChartApp",
-    platforms: [.iOS(.v16), .macOS(.v13)],
+    platforms: [.iOS(.v16), .macOS(.v14)],
     products: [
         .library(
             name: "ControlChart",

@@ -8,7 +8,7 @@ public final class MetricsListViewModel: ObservableObject {
     @Published public var errorMessage: String? = nil
     @Published public var isLoading = false
 
-    private let store: DuckDBControlChartStore
+    public let store: DuckDBControlChartStore
 
     public init(store: DuckDBControlChartStore) {
         self.store = store

@@ -1,0 +1,194 @@
+import SwiftUI
+import ControlChartStore
+import ControlChart
+
+/// Detail view for a single metric: chart, data table, and SPCs.
+public struct MetricDetailView: View {
+
+    @StateObject private var viewModel: MetricDetailViewModel
+    @State private var showingDataEntry = false
+    @State private var showingDataTable = false
+
+    public init(metricID: UUID, metricName: String, metricUnit: String, store: DuckDBControlChartStore) {
+        let vm = MetricDetailViewModel(metricID: metricID, store: store)
+        vm.metricName = metricName
+        vm.metricUnit = metricUnit
+        self._viewModel = StateObject(wrappedValue: vm)
+    }
+
+    public var body: some View {
+        ScrollView {
+            VStack(spacing: 16) {
+                // Header with name and unit
+                HStack {
+                    Text(viewModel.metricName)
+                        .font(.title2)
+                        .fontWeight(.semibold)
+                    if !viewModel.metricUnit.isEmpty {
+                        Text("(\(viewModel.metricUnit))")
+                            .foregroundColor(.secondary)
+                    }
+                    Spacer()
+                    Text("\(viewModel.dataPoints.count) points")
+                        .font(.subheadline)
+                        .foregroundColor(.secondary)
+                }
+                .padding(.horizontal)
+
+                // Chart
+                if let result = viewModel.chartResult {
+                    ChartView(result: result, specialCauses: viewModel.specialCauses)
+                        .frame(height: 320)
+                        .padding(.horizontal)
+
+                    // Special cause summary
+                    if !viewModel.specialCauses.isEmpty {
+                        specialCauseSummary
+                    }
+                } else if viewModel.dataPoints.isEmpty {
+                    ContentUnavailableView(
+                        "No Data",
+                        systemImage: "point.3.connected.trianglepath.dotted",
+                        description: Text("Add data points to see the control chart.")
+                    )
+                } else {
+                    ContentUnavailableView(
+                        "Not Enough Data",
+                        systemImage: "point.3.connected.trianglepath.dotted",
+                        description: Text("Add at least 2 data points to generate a chart.")
+                    )
+                }
+            }
+            .padding(.vertical)
+        }
+        .navigationTitle(viewModel.metricName)
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
+        .toolbar {
+            ToolbarItemGroup(placement: .primaryAction) {
+                Button(action: { showingDataTable = true }) {
+                    Image(systemName: "tablecells")
+                }
+                Button(action: { showingDataEntry = true }) {
+                    Image(systemName: "plus")
+                }
+            }
+        }
+        .sheet(isPresented: $showingDataEntry) {
+            DataEntryView { value in
+                viewModel.addDataPoint(value: value)
+                showingDataEntry = false
+            }
+        }
+        .sheet(isPresented: $showingDataTable) {
+            DataTableView(dataPoints: viewModel.dataPoints, onDelete: viewModel.deleteDataPoint)
+        }
+        .onAppear { viewModel.loadData() }
+    }
+
+    private var specialCauseSummary: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label("Special Causes", systemImage: "exclamationmark.triangle.fill")
+                .font(.headline)
+                .foregroundColor(.orange)
+
+            ForEach(viewModel.specialCauses.prefix(5), id: \.spcID) { spc in
+                HStack {
+                    Text(spc.spcID)
+                        .font(.caption).fontWeight(.bold)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Color.red.opacity(0.1))
+                        .cornerRadius(4)
+                    Text(spc.rule)
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                    Spacer()
+                    Text("\(spc.value, specifier: "%.2f")")
+                        .font(.caption)
+                }
+            }
+
+            if viewModel.specialCauses.count > 5 {
+                Text("+ \(viewModel.specialCauses.count - 5) more...")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            }
+        }
+        .padding()
+        .background(Color.orange.opacity(0.05))
+        .cornerRadius(8)
+        .padding(.horizontal)
+    }
+}
+
+/// Sheet for entering a single data point.
+struct DataEntryView: View {
+
+    @State private var valueText = ""
+    let onSave: (Double) -> Void
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                TextField("Value", text: $valueText)
+                    #if os(iOS)
+                    .keyboardType(.decimalPad)
+                    #endif
+            }
+            .navigationTitle("Add Data Point")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { onSave(0) } // caller ignores on dismiss
+                }
+                ToolbarItem(placement: .primaryAction) {
+                    Button("Save") {
+                        if let value = Double(valueText) {
+                            onSave(value)
+                        }
+                    }
+                    .disabled(Double(valueText) == nil)
+                }
+            }
+        }
+    }
+}
+
+/// Sheet showing raw data points in a table.
+struct DataTableView: View {
+
+    let dataPoints: [DataPointRecord]
+    let onDelete: (UUID) -> Void
+
+    var body: some View {
+        NavigationStack {
+            List {
+                ForEach(dataPoints, id: \.id) { dp in
+                    HStack {
+                        Text(dp.value, format: .number.precision(.fractionLength(2)))
+                            .font(.body.monospacedDigit())
+                        Spacer()
+                        if let ts = dp.timestamp {
+                            Text(ts, format: .dateTime)
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        }
+                    }
+                }
+                .onDelete { offsets in
+                    for idx in offsets {
+                        onDelete(dataPoints[idx].id)
+                    }
+                }
+            }
+            .navigationTitle("Data Points")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+        }
+    }
+}

@@ -145,12 +145,49 @@ public extension ControlChartEngine {
     /// G chart for time-between-events (geometric distribution).
     static func computeGChart(values: [Double]) -> GChartResult {
         let mean = values.reduce(0, +) / Double(values.count)
-        // Geometric distribution: CL = mean, UCL = mean * chi²(0.00135, 2) / 2 ≈ 3.687 * mean
-        // Using approximation: UCL = mean * 3.687, LCL = 0
         return GChartResult(
             mean: mean, cl: mean,
             ucl: mean * 3.687, lcl: 0,
             values: values
         )
     }
+
+    /// Q chart — non-parametric using median + MAD for robustness.
+    /// Q-values are approximately standard normal: CL=0, UCL=+3, LCL=-3.
+    static func computeQChart(values: [Double]) -> QChartResult {
+        let sorted = values.sorted()
+        let median: Double
+        if sorted.count % 2 == 0 {
+            median = (sorted[sorted.count / 2 - 1] + sorted[sorted.count / 2]) / 2
+        } else {
+            median = sorted[sorted.count / 2]
+        }
+        let absoluteDeviations = values.map { abs($0 - median) }.sorted()
+        let mad: Double
+        if absoluteDeviations.count % 2 == 0 {
+            mad = (absoluteDeviations[absoluteDeviations.count / 2 - 1] + absoluteDeviations[absoluteDeviations.count / 2]) / 2
+        } else {
+            mad = absoluteDeviations[absoluteDeviations.count / 2]
+        }
+        let madConsistent = mad * 1.4826  // scale to σ
+
+        let qValues = madConsistent > 0
+            ? values.map { ($0 - median) / madConsistent }
+            : [Double](repeating: 0, count: values.count)
+
+        return QChartResult(
+            median: median, mad: mad,
+            cl: 0, ucl: 3, lcl: -3,
+            qValues: qValues
+        )
+    }
+}
+
+public struct QChartResult {
+    public let median: Double
+    public let mad: Double
+    public let cl: Double
+    public let ucl: Double
+    public let lcl: Double
+    public let qValues: [Double]
 }

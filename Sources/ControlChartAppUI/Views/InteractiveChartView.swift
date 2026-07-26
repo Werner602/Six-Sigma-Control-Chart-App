@@ -35,6 +35,8 @@ public struct InteractiveChartView: View {
         self.metricID = metricID
     }
 
+    @State private var isPaidUser = false
+
     public var body: some View {
         GeometryReader { geo in
             let chartRect = ChartRect.compute(from: geo.size)
@@ -107,12 +109,21 @@ public struct InteractiveChartView: View {
     private var investigationSheet: some View {
         Group {
             if let spc = selectedSPC, let scID = investigationSCID {
-                FiveWhyView(
-                    specialCauseID: scID,
-                    spcID: spc.spcID,
-                    store: store,
-                    existingJSON: loadInvestigationJSON(specialCauseID: scID)
-                )
+                if isPaidUser {
+                    DMAICView(
+                        specialCauseID: scID,
+                        spcID: spc.spcID,
+                        store: store,
+                        existingJSON: loadInvestigationJSON(specialCauseID: scID)
+                    )
+                } else {
+                    FiveWhyView(
+                        specialCauseID: scID,
+                        spcID: spc.spcID,
+                        store: store,
+                        existingJSON: loadInvestigationJSON(specialCauseID: scID)
+                    )
+                }
             } else {
                 Text("Unable to open investigation")
             }

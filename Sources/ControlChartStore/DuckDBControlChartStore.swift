@@ -60,7 +60,7 @@ public enum DuckDBStoreError: Error {
     case unexpectedResult
 }
 
-let isoFormatter: ISO8601DateFormatter = {
+public let isoFormatter: ISO8601DateFormatter = {
     let fmt = ISO8601DateFormatter()
     fmt.formatOptions = [.withInternetDateTime]
     return fmt

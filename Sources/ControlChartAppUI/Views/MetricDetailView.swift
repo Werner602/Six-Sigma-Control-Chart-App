@@ -8,6 +8,7 @@ public struct MetricDetailView: View {
     @StateObject private var viewModel: MetricDetailViewModel
     @State private var showingDataEntry = false
     @State private var showingDataTable = false
+    @State private var showingCSVImport = false
     @State private var selectedSPC: SpecialCauseFlag? = nil
 
     public init(metricID: UUID, metricName: String, metricUnit: String, store: DuckDBControlChartStore) {
@@ -78,6 +79,9 @@ public struct MetricDetailView: View {
                 Button(action: { showingDataTable = true }) {
                     Image(systemName: "tablecells")
                 }
+                Button(action: { showingCSVImport = true }) {
+                    Image(systemName: "doc.badge.plus")
+                }
                 Button(action: { showingDataEntry = true }) {
                     Image(systemName: "plus")
                 }
@@ -91,6 +95,11 @@ public struct MetricDetailView: View {
         }
         .sheet(isPresented: $showingDataTable) {
             DataTableView(dataPoints: viewModel.dataPoints, onDelete: viewModel.deleteDataPoint)
+        }
+        .sheet(isPresented: $showingCSVImport) {
+            CSVImportView(metricID: viewModel.metricID, store: viewModel.store) { _ in
+                viewModel.loadData()
+            }
         }
         .sheet(item: $selectedSPC) { spc in
             let specialCauseID = viewModel.findOrCreateSpecialCause(for: spc) ?? UUID()

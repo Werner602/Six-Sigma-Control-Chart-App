@@ -17,6 +17,43 @@ public struct DataPointRecord: Equatable {
     public let createdAt: Foundation.Date
 }
 
+public enum SpecialCauseStatus: String, Equatable {
+    case open
+    case closed
+}
+
+public struct SpecialCauseRecord: Equatable {
+    public let id: UUID
+    public let spcID: String
+    public let metricID: UUID
+    public let dataPointID: UUID
+    public let ruleViolated: String
+    public let status: SpecialCauseStatus
+    public let createdAt: Foundation.Date
+}
+
+public enum InvestigationTier: String, Equatable {
+    case fiveWhy = "5-why"
+    case dmaic = "dmaic"
+}
+
+public struct InvestigationRecord: Equatable {
+    public let id: UUID
+    public let specialCauseID: UUID
+    public let tier: InvestigationTier
+    public let content: String
+    public let isComplete: Bool
+    public let createdAt: Foundation.Date
+    public let updatedAt: Foundation.Date
+}
+
+public struct NoteRecord: Equatable {
+    public let id: UUID
+    public let dataPointID: UUID
+    public let text: String
+    public let createdAt: Foundation.Date
+}
+
 public enum DuckDBStoreError: Error {
     case connectionFailed
     case queryFailed(String)
@@ -66,6 +103,42 @@ public final class DuckDBControlChartStore {
             )
         """
         let _ = try connection.query(sql2)
+
+        let sql3 = """
+            CREATE TABLE IF NOT EXISTS special_causes (
+                id TEXT PRIMARY KEY,
+                spc_id TEXT NOT NULL,
+                metric_id TEXT NOT NULL,
+                data_point_id TEXT NOT NULL,
+                rule_violated TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'open',
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        """
+        let _ = try connection.query(sql3)
+
+        let sql4 = """
+            CREATE TABLE IF NOT EXISTS investigations (
+                id TEXT PRIMARY KEY,
+                special_cause_id TEXT NOT NULL,
+                tier TEXT NOT NULL,
+                content TEXT NOT NULL DEFAULT '{}',
+                is_complete BOOLEAN NOT NULL DEFAULT false,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        """
+        let _ = try connection.query(sql4)
+
+        let sql5 = """
+            CREATE TABLE IF NOT EXISTS notes (
+                id TEXT PRIMARY KEY,
+                data_point_id TEXT NOT NULL,
+                text TEXT NOT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        """
+        let _ = try connection.query(sql5)
     }
 
 
@@ -191,5 +264,185 @@ public final class DuckDBControlChartStore {
             ))
         }
         return metrics
+    }
+
+    // MARK: - Special Causes
+
+    @discardableResult
+    public func createSpecialCause(metricID: UUID, dataPointID: UUID, ruleViolated: String) throws -> UUID {
+        let id = UUID()
+        let spcID = String(format: "SPC%05d", try nextSPCNumber())
+        let _ = try connection.query("""
+            INSERT INTO special_causes (id, spc_id, metric_id, data_point_id, rule_violated, status)
+            VALUES ('\(id.uuidString)', '\(spcID)', '\(metricID.uuidString)', '\(dataPointID.uuidString)', '\(ruleViolated)', 'open')
+        """)
+        return id
+    }
+
+    public func getSpecialCauses(metricID: UUID, status: SpecialCauseStatus? = nil) throws -> [SpecialCauseRecord] {
+        var sql = "SELECT id, spc_id, metric_id, data_point_id, rule_violated, status, strftime(created_at, '%Y-%m-%dT%H:%M:%S') || 'Z' as created_at FROM special_causes WHERE metric_id = '\(metricID.uuidString)'"
+        if let s = status {
+            sql += " AND status = '\(s.rawValue)'"
+        }
+        sql += " ORDER BY created_at"
+
+        let result = try connection.query(sql)
+        guard result.rowCount > 0 else { return [] }
+
+        let idCol = result[0].cast(to: String.self)
+        let spcIdCol = result[1].cast(to: String.self)
+        let metricIdCol = result[2].cast(to: String.self)
+        let dpIdCol = result[3].cast(to: String.self)
+        let ruleCol = result[4].cast(to: String.self)
+        let statusCol = result[5].cast(to: String.self)
+        let createdAtCol = result[6].cast(to: String.self)
+
+        var records: [SpecialCauseRecord] = []
+        for rowIdx in 0..<DBInt(result.rowCount) {
+            guard let idStr = idCol[rowIdx], let id = UUID(uuidString: idStr),
+                  let spc = spcIdCol[rowIdx],
+                  let midStr = metricIdCol[rowIdx], let mid = UUID(uuidString: midStr),
+                  let didStr = dpIdCol[rowIdx], let did = UUID(uuidString: didStr),
+                  let rule = ruleCol[rowIdx],
+                  let st = statusCol[rowIdx], let statusEnum = SpecialCauseStatus(rawValue: st),
+                  let dateStr = createdAtCol[rowIdx], let date = isoFormatter.date(from: dateStr) else {
+                throw DuckDBStoreError.unexpectedResult
+            }
+            records.append(SpecialCauseRecord(id: id, spcID: spc, metricID: mid, dataPointID: did, ruleViolated: rule, status: statusEnum, createdAt: date))
+        }
+        return records
+    }
+
+    public func closeSpecialCause(id: UUID) throws {
+        let _ = try connection.query("UPDATE special_causes SET status = 'closed' WHERE id = '\(id.uuidString)'")
+    }
+
+    private func nextSPCNumber() throws -> Int {
+        let result = try connection.query("SELECT COALESCE(MAX(CAST(SUBSTRING(spc_id, 4) AS INTEGER)), 0) + 1 FROM special_causes")
+        guard result.rowCount > 0 else { return 1 }
+        let col = result[0].cast(to: Int.self)
+        return col[0] ?? 1
+    }
+
+    // MARK: - Investigations
+
+    @discardableResult
+    public func createInvestigation(specialCauseID: UUID, tier: InvestigationTier, content: String) throws -> UUID {
+        let id = UUID()
+        let _ = try connection.query("""
+            INSERT INTO investigations (id, special_cause_id, tier, content, is_complete)
+            VALUES ('\(id.uuidString)', '\(specialCauseID.uuidString)', '\(tier.rawValue)', '\(content)', false)
+        """)
+        return id
+    }
+
+    public func getInvestigation(specialCauseID: UUID) throws -> InvestigationRecord? {
+        let result = try connection.query("""
+            SELECT id, special_cause_id, tier, content, is_complete,
+                   strftime(created_at, '%Y-%m-%dT%H:%M:%S') || 'Z' as created_at,
+                   strftime(updated_at, '%Y-%m-%dT%H:%M:%S') || 'Z' as updated_at
+            FROM investigations WHERE special_cause_id = '\(specialCauseID.uuidString)'
+        """)
+        guard result.rowCount > 0 else { return nil }
+
+        let idCol = result[0].cast(to: String.self)
+        let scIdCol = result[1].cast(to: String.self)
+        let tierCol = result[2].cast(to: String.self)
+        let contentCol = result[3].cast(to: String.self)
+        let completeCol = result[4].cast(to: Bool.self)
+        let createdAtCol = result[5].cast(to: String.self)
+        let updatedAtCol = result[6].cast(to: String.self)
+
+        guard let idStr = idCol[0], let id = UUID(uuidString: idStr),
+              let scStr = scIdCol[0], let scID = UUID(uuidString: scStr),
+              let tierStr = tierCol[0], let tierEnum = InvestigationTier(rawValue: tierStr),
+              let content = contentCol[0],
+              let isComplete = completeCol[0],
+              let dateStr = createdAtCol[0], let date = isoFormatter.date(from: dateStr),
+              let updStr = updatedAtCol[0], let upd = isoFormatter.date(from: updStr) else {
+            throw DuckDBStoreError.unexpectedResult
+        }
+        return InvestigationRecord(id: id, specialCauseID: scID, tier: tierEnum, content: content, isComplete: isComplete, createdAt: date, updatedAt: upd)
+    }
+
+    public func updateInvestigation(id: UUID, content: String, isComplete: Bool) throws {
+        let _ = try connection.query("""
+            UPDATE investigations SET content = '\(content)', is_complete = \(isComplete), updated_at = CURRENT_TIMESTAMP
+            WHERE id = '\(id.uuidString)'
+        """)
+    }
+
+    public func getAllInvestigations(metricID: UUID) throws -> [InvestigationRecord] {
+        let result = try connection.query("""
+            SELECT inv.id, inv.special_cause_id, inv.tier, inv.content, inv.is_complete,
+                   strftime(inv.created_at, '%Y-%m-%dT%H:%M:%S') || 'Z' as created_at,
+                   strftime(inv.updated_at, '%Y-%m-%dT%H:%M:%S') || 'Z' as updated_at
+            FROM investigations inv
+            JOIN special_causes sc ON inv.special_cause_id = sc.id
+            WHERE sc.metric_id = '\(metricID.uuidString)'
+            ORDER BY inv.created_at
+        """)
+        guard result.rowCount > 0 else { return [] }
+
+        let idCol = result[0].cast(to: String.self)
+        let scIdCol = result[1].cast(to: String.self)
+        let tierCol = result[2].cast(to: String.self)
+        let contentCol = result[3].cast(to: String.self)
+        let completeCol = result[4].cast(to: Bool.self)
+        let createdAtCol = result[5].cast(to: String.self)
+        let updatedAtCol = result[6].cast(to: String.self)
+
+        var records: [InvestigationRecord] = []
+        for rowIdx in 0..<DBInt(result.rowCount) {
+            guard let idStr = idCol[rowIdx], let id = UUID(uuidString: idStr),
+                  let scStr = scIdCol[rowIdx], let scID = UUID(uuidString: scStr),
+                  let tierStr = tierCol[rowIdx], let tierEnum = InvestigationTier(rawValue: tierStr),
+                  let content = contentCol[rowIdx],
+                  let isComplete = completeCol[rowIdx],
+                  let dateStr = createdAtCol[rowIdx], let date = isoFormatter.date(from: dateStr),
+                  let updStr = updatedAtCol[rowIdx], let upd = isoFormatter.date(from: updStr) else {
+                throw DuckDBStoreError.unexpectedResult
+            }
+            records.append(InvestigationRecord(id: id, specialCauseID: scID, tier: tierEnum, content: content, isComplete: isComplete, createdAt: date, updatedAt: upd))
+        }
+        return records
+    }
+
+    // MARK: - Notes
+
+    @discardableResult
+    public func createNote(dataPointID: UUID, text: String) throws -> UUID {
+        let id = UUID()
+        let escaped = text.replacingOccurrences(of: "'", with: "''")
+        let _ = try connection.query("""
+            INSERT INTO notes (id, data_point_id, text)
+            VALUES ('\(id.uuidString)', '\(dataPointID.uuidString)', '\(escaped)')
+        """)
+        return id
+    }
+
+    public func getNotes(dataPointID: UUID) throws -> [NoteRecord] {
+        let result = try connection.query("""
+            SELECT id, data_point_id, text, strftime(created_at, '%Y-%m-%dT%H:%M:%S') || 'Z' as created_at
+            FROM notes WHERE data_point_id = '\(dataPointID.uuidString)' ORDER BY created_at
+        """)
+        guard result.rowCount > 0 else { return [] }
+
+        let idCol = result[0].cast(to: String.self)
+        let dpIdCol = result[1].cast(to: String.self)
+        let textCol = result[2].cast(to: String.self)
+        let createdAtCol = result[3].cast(to: String.self)
+
+        var records: [NoteRecord] = []
+        for rowIdx in 0..<DBInt(result.rowCount) {
+            guard let idStr = idCol[rowIdx], let id = UUID(uuidString: idStr),
+                  let didStr = dpIdCol[rowIdx], let did = UUID(uuidString: didStr),
+                  let text = textCol[rowIdx],
+                  let dateStr = createdAtCol[rowIdx], let date = isoFormatter.date(from: dateStr) else {
+                throw DuckDBStoreError.unexpectedResult
+            }
+            records.append(NoteRecord(id: id, dataPointID: did, text: text, createdAt: date))
+        }
+        return records
     }
 }

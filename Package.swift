@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "ControlChartApp",
-    platforms: [.iOS(.v16)],
+    platforms: [.iOS(.v16), .macOS(.v13)],
     products: [
         .library(
             name: "ControlChart",
@@ -16,6 +16,10 @@ let package = Package(
         .library(
             name: "ControlChartRendering",
             targets: ["ControlChartRendering"]
+        ),
+        .library(
+            name: "ControlChartAppUI",
+            targets: ["ControlChartAppUI"]
         ),
     ],
     dependencies: [
@@ -40,9 +44,21 @@ let package = Package(
             name: "ControlChartRendering",
             dependencies: ["ControlChart"]
         ),
+        .target(
+            name: "ControlChartAppUI",
+            dependencies: [
+                "ControlChart",
+                "ControlChartStore",
+                "ControlChartRendering",
+            ]
+        ),
         .testTarget(
             name: "ControlChartRenderingTests",
             dependencies: ["ControlChartRendering"]
+        ),
+        .testTarget(
+            name: "ControlChartAppUITests",
+            dependencies: ["ControlChartAppUI"]
         ),
         .testTarget(
             name: "ControlChartStoreTests",

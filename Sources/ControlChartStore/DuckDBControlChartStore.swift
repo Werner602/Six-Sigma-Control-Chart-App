@@ -70,6 +70,15 @@ public final class DuckDBControlChartStore {
 
 
 
+    public func deleteDataPoint(id: UUID) throws {
+        let _ = try connection.query("DELETE FROM data_points WHERE id = '\(id.uuidString)'")
+    }
+
+    public func deleteMetric(id: UUID) throws {
+        let _ = try connection.query("DELETE FROM data_points WHERE metric_id = '\(id.uuidString)'")
+        let _ = try connection.query("DELETE FROM metrics WHERE id = '\(id.uuidString)'")
+    }
+
     @discardableResult
     public func createMetric(name: String, unit: String) throws -> UUID {
         let id = UUID()

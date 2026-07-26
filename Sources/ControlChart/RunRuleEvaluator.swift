@@ -1,10 +1,11 @@
 import Foundation
 
-public struct SpecialCauseFlag: Equatable {
+public struct SpecialCauseFlag: Equatable, Identifiable {
     public let spcID: String
     public let dataPointIndex: Int
     public let value: Double
     public let rule: String
+    public var id: String { spcID }
 
     public init(spcID: String, dataPointIndex: Int, value: Double, rule: String) {
         self.spcID = spcID

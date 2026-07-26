@@ -14,8 +14,7 @@ public final class MetricDetailViewModel: ObservableObject {
     public let metricID: UUID
     public var metricName: String = ""
     public var metricUnit: String = ""
-
-    private let store: DuckDBControlChartStore
+    public let store: DuckDBControlChartStore
 
     public init(metricID: UUID, store: DuckDBControlChartStore) {
         self.metricID = metricID
@@ -68,5 +67,30 @@ public final class MetricDetailViewModel: ObservableObject {
         } catch {
             errorMessage = error.localizedDescription
         }
+    }
+
+    /// Find the data point UUID for a special cause flagged at a given index.
+    public func dataPointID(for flag: SpecialCauseFlag) -> UUID? {
+        guard flag.dataPointIndex < dataPoints.count else { return nil }
+        return dataPoints[flag.dataPointIndex].id
+    }
+
+    /// Find existing special cause record or create a new one. Returns its UUID.
+    public func findOrCreateSpecialCause(for spcFlag: SpecialCauseFlag) -> UUID? {
+        guard let dpID = dataPointID(for: spcFlag) else { return nil }
+        // Check if already exists
+        if let existing = try? store.getSpecialCauses(metricID: metricID).first(where: {
+            $0.dataPointID == dpID && $0.ruleViolated == spcFlag.rule
+        }) {
+            return existing.id
+        }
+        // Create new
+        return try? store.createSpecialCause(metricID: metricID, dataPointID: dpID, ruleViolated: spcFlag.rule)
+    }
+
+    /// Load existing investigation JSON for a special cause, if any.
+    public func loadInvestigationJSON(specialCauseID: UUID) -> String? {
+        guard let inv = try? store.getInvestigation(specialCauseID: specialCauseID) else { return nil }
+        return inv.content
     }
 }

@@ -8,6 +8,7 @@ public struct MetricDetailView: View {
     @StateObject private var viewModel: MetricDetailViewModel
     @State private var showingDataEntry = false
     @State private var showingDataTable = false
+    @State private var selectedSPC: SpecialCauseFlag? = nil
 
     public init(metricID: UUID, metricName: String, metricUnit: String, store: DuckDBControlChartStore) {
         let vm = MetricDetailViewModel(metricID: metricID, store: store)
@@ -84,6 +85,15 @@ public struct MetricDetailView: View {
         .sheet(isPresented: $showingDataTable) {
             DataTableView(dataPoints: viewModel.dataPoints, onDelete: viewModel.deleteDataPoint)
         }
+        .sheet(item: $selectedSPC) { spc in
+            let specialCauseID = viewModel.findOrCreateSpecialCause(for: spc) ?? UUID()
+            FiveWhyView(
+                specialCauseID: specialCauseID,
+                spcID: spc.spcID,
+                store: viewModel.store,
+                existingJSON: viewModel.loadInvestigationJSON(specialCauseID: specialCauseID)
+            )
+        }
         .onAppear { viewModel.loadData() }
     }
 
@@ -93,21 +103,27 @@ public struct MetricDetailView: View {
                 .font(.headline)
                 .foregroundColor(.orange)
 
-            ForEach(viewModel.specialCauses.prefix(5), id: \.spcID) { spc in
-                HStack {
-                    Text(spc.spcID)
-                        .font(.caption).fontWeight(.bold)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(Color.red.opacity(0.1))
-                        .cornerRadius(4)
-                    Text(spc.rule)
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                    Spacer()
-                    Text("\(spc.value, specifier: "%.2f")")
-                        .font(.caption)
+            ForEach(viewModel.specialCauses.prefix(5)) { spc in
+                Button {
+                    selectedSPC = spc
+                } label: {
+                    HStack {
+                        Text(spc.spcID)
+                            .font(.caption).fontWeight(.bold)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Color.red.opacity(0.1))
+                            .cornerRadius(4)
+                        Text(spc.rule)
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                            .lineLimit(1)
+                        Spacer()
+                        Text("\(spc.value, specifier: "%.2f")")
+                            .font(.caption)
+                    }
                 }
+                .buttonStyle(.plain)
             }
 
             if viewModel.specialCauses.count > 5 {

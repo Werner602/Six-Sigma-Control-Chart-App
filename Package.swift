@@ -64,5 +64,15 @@ let package = Package(
             name: "ControlChartStoreTests",
             dependencies: ["ControlChartStore"]
         ),
+        .executableTarget(
+            name: "ControlChartAppRunner",
+            dependencies: [
+                "ControlChart",
+                "ControlChartStore",
+                "ControlChartRendering",
+                "ControlChartAppUI",
+            ],
+            path: "ControlChartApp"
+        ),
     ]
 )

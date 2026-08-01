@@ -56,16 +56,16 @@ public struct MetricDetailView: View {
                         specialCauseSummary
                     }
                 } else if viewModel.dataPoints.isEmpty {
-                    ContentUnavailableView(
-                        "No Data",
+                    EmptyStateView(
+                        title: "No Data",
                         systemImage: "point.3.connected.trianglepath.dotted",
-                        description: Text("Add data points to see the control chart.")
+                        message: "Add data points to see the control chart."
                     )
                 } else {
-                    ContentUnavailableView(
-                        "Not Enough Data",
+                    EmptyStateView(
+                        title: "Not Enough Data",
                         systemImage: "point.3.connected.trianglepath.dotted",
-                        description: Text("Add at least 2 data points to generate a chart.")
+                        message: "Add at least 2 data points to generate a chart."
                     )
                 }
             }

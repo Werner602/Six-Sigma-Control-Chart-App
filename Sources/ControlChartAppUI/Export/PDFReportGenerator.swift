@@ -1,5 +1,6 @@
 import Foundation
 import CoreGraphics
+import CoreText
 #if os(macOS)
 import AppKit
 #endif

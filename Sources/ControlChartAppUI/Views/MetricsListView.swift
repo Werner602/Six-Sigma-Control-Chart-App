@@ -20,10 +20,10 @@ public struct MetricsListView: View {
                     ProgressView()
                         .frame(maxWidth: .infinity)
                 } else if viewModel.metrics.isEmpty {
-                    ContentUnavailableView(
-                        "No Metrics",
+                    EmptyStateView(
+                        title: "No Metrics",
                         systemImage: "chart.xyaxis.line",
-                        description: Text("Create a metric to start tracking data.")
+                        message: "Create a metric to start tracking data."
                     )
                 } else {
                     ForEach(viewModel.metrics) { metric in

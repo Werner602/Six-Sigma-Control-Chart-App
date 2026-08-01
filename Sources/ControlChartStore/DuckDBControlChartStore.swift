@@ -69,12 +69,29 @@ public let isoFormatter: ISO8601DateFormatter = {
 public final class DuckDBControlChartStore {
     private let connection: Connection
 
+    /// Resolves the on-disk database location.
+    /// - iOS/macOS app sandbox: Documents directory (writable, user-visible).
+    /// - Command-line / SPM executable (macOS): current working directory.
+    public static func defaultDatabaseURL() -> URL {
+        #if os(iOS)
+        let base = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
+        return base.appendingPathComponent("control_chart.duckdb")
+        #else
+        if let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first {
+            try? FileManager.default.createDirectory(at: appSupport, withIntermediateDirectories: true)
+            return appSupport.appendingPathComponent("control_chart.duckdb")
+        }
+        return URL(fileURLWithPath: "control_chart.duckdb")
+        #endif
+    }
+
     public init(inMemory: Bool) throws {
         let database: Database
         if inMemory {
             database = try Database(store: .inMemory)
         } else {
-            let fileURL = URL(fileURLWithPath: "control_chart.duckdb")
+            let fileURL = Self.defaultDatabaseURL()
             database = try Database(store: .file(at: fileURL))
         }
         self.connection = try database.connect()

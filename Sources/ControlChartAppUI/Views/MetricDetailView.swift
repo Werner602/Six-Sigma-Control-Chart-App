@@ -94,7 +94,6 @@ public struct MetricDetailView: View {
         .sheet(isPresented: $showingDataEntry) {
             DataEntryView { value in
                 viewModel.addDataPoint(value: value)
-                showingDataEntry = false
             }
         }
         .sheet(isPresented: $showingDataTable) {
@@ -172,6 +171,7 @@ public struct MetricDetailView: View {
 /// Sheet for entering a single data point.
 struct DataEntryView: View {
 
+    @Environment(\.dismiss) private var dismiss
     @State private var valueText = ""
     let onSave: (Double) -> Void
 
@@ -189,13 +189,14 @@ struct DataEntryView: View {
             #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { onSave(0) } // caller ignores on dismiss
+                    Button("Cancel") { dismiss() }
                 }
                 ToolbarItem(placement: .primaryAction) {
                     Button("Save") {
                         if let value = Double(valueText) {
                             onSave(value)
                         }
+                        dismiss()
                     }
                     .disabled(Double(valueText) == nil)
                 }

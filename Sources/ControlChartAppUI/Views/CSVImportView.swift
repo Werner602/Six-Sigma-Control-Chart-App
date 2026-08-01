@@ -1,6 +1,9 @@
 import SwiftUI
 import UniformTypeIdentifiers
 import ControlChartStore
+#if os(macOS)
+import AppKit
+#endif
 
 /// Sheet for importing CSV data into the current metric.
 /// Supports paste from clipboard or file picker.
@@ -230,7 +233,3 @@ public struct CSVImportView: View {
         isImporting = false
     }
 }
-
-#if os(macOS)
-import AppKit
-#endif

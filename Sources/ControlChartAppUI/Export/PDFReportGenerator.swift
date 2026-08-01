@@ -20,7 +20,7 @@ public enum PDFReportGenerator {
     ) throws -> Data {
 
         let pdfData = NSMutableData()
-        let consumer = CGDataConsumer(data: pdfData as! CFMutableData)!
+        let consumer = CGDataConsumer(data: pdfData as CFMutableData)!
         var mediaBox = CGRect(x: 0, y: 0, width: 612, height: 792)
         guard let ctx = CGContext(consumer: consumer, mediaBox: &mediaBox, nil) else {
             throw NSError(domain: "PDFReport", code: 1, userInfo: [NSLocalizedDescriptionKey: "Failed to create PDF context"])

@@ -72,7 +72,8 @@ let package = Package(
                 "ControlChartRendering",
                 "ControlChartAppUI",
             ],
-            path: "ControlChartApp"
+            path: "ControlChartApp",
+            exclude: ["Info.plist"]
         ),
     ]
 )

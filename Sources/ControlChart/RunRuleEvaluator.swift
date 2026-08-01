@@ -26,8 +26,6 @@ private func isNotAlreadyFlagged(_ flags: [SpecialCauseFlag], index: Int, rulePr
     !flags.contains { $0.dataPointIndex == index && $0.rule.hasPrefix(rulePrefix) }
 }
 
-public var spcCounter: Int { _spcCounter }
-
 public enum RunRuleEvaluator {
 
     /// Evaluate Western Electric rules (free tier).

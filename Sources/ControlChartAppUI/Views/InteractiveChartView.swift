@@ -20,6 +20,7 @@ public struct InteractiveChartView: View {
     @State private var showingInvestigation = false
     @State private var pointNotes: [NoteRecord] = []
     @State private var investigationSCID: UUID?
+    @State private var isPaidUser = false  // TODO: wire to StoreKit
 
     public init(
         result: IMRResult,
@@ -35,13 +36,9 @@ public struct InteractiveChartView: View {
         self.metricID = metricID
     }
 
-    @State private var isPaidUser = false
-
     public var body: some View {
         GeometryReader { geo in
-            let chartRect = ChartRect.compute(from: geo.size)
-            let layout = ChartLayout(result: result, chartRect: chartRect.individuals)
-            let mrLayout = MRLayout(result: result, chartRect: chartRect.mr, individualsDataPointCount: result.values.count)
+            let layout = ChartLayout(result: result, chartRect: individualsChartRect(from: geo.size))
 
             ZStack(alignment: .topLeading) {
                 // Rendered chart
@@ -200,20 +197,12 @@ public struct InteractiveChartView: View {
 
 // MARK: - Chart rect computation
 
-struct ChartRect {
-    let individuals: CGRect
-    let mr: CGRect
-
-    static func compute(from size: CGSize) -> ChartRect {
-        let margin: CGFloat = 50
-        let indHeight = size.height * 0.6
-        let mrHeight = size.height * 0.4
-
-        return ChartRect(
-            individuals: CGRect(x: margin, y: 10, width: max(size.width - margin - 10, 50), height: max(indHeight - 20, 50)),
-            mr: CGRect(x: margin, y: indHeight + 10, width: max(size.width - margin - 10, 50), height: max(mrHeight - 20, 50))
-        )
-    }
+/// The individuals-chart region of the full rendered I-MR chart.
+/// (The renderer lays out individuals at the top 60%, MR at the bottom 40%.)
+func individualsChartRect(from size: CGSize) -> CGRect {
+    let margin: CGFloat = 50
+    let indHeight = size.height * 0.6
+    return CGRect(x: margin, y: 10, width: max(size.width - margin - 10, 50), height: max(indHeight - 20, 50))
 }
 
 // MARK: - Add Note Row
@@ -233,9 +222,10 @@ struct AddNoteRow: View {
             Button("Save") {
                 let trimmed = text.trimmingCharacters(in: .whitespaces)
                 guard !trimmed.isEmpty else { return }
-                try? store.createNote(dataPointID: dataPointID, text: trimmed)
-                text = ""
-                onSaved()
+                if (try? store.createNote(dataPointID: dataPointID, text: trimmed)) != nil {
+                    text = ""
+                    onSaved()
+                }
             }
             .disabled(text.trimmingCharacters(in: .whitespaces).isEmpty)
         }

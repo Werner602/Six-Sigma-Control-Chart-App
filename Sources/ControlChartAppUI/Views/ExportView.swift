@@ -17,7 +17,6 @@ public struct ExportView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var showingShareSheet = false
     @State private var shareData: Data? = nil
-    @State private var shareURL: URL? = nil
     @State private var exportError: String? = nil
     @State private var isExporting = false
     @State private var isPaidUser = false  // TODO: wire to StoreKit
@@ -137,10 +136,7 @@ public struct ExportView: View {
             }
             .sheet(isPresented: $showingShareSheet) {
                 if let data = shareData {
-                    let fileName = metricName.replacingOccurrences(of: " ", with: "_")
                     ShareSheet(items: [data])
-                } else if let url = shareURL {
-                    ShareSheet(items: [url])
                 }
             }
         }

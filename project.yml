@@ -9,10 +9,64 @@ settings:
     SWIFT_VERSION: "5.9"
 
 packages:
-  ControlChartPackage:
-    path: .
+  DuckDB:
+    url: https://github.com/duckdb/duckdb-swift
+    from: 1.0.0
 
 targets:
+  ControlChart:
+    type: framework
+    platform: iOS
+    sources:
+      - path: Sources/ControlChart
+    settings:
+      base:
+        MACH_O_TYPE: staticlib
+        DEFINES_MODULE: "YES"
+        GENERATE_INFOPLIST_FILE: "YES"
+
+  ControlChartStore:
+    type: framework
+    platform: iOS
+    sources:
+      - path: Sources/ControlChartStore
+    settings:
+      base:
+        MACH_O_TYPE: staticlib
+        DEFINES_MODULE: "YES"
+        GENERATE_INFOPLIST_FILE: "YES"
+    dependencies:
+      - package: DuckDB
+        product: DuckDB
+
+  ControlChartRendering:
+    type: framework
+    platform: iOS
+    sources:
+      - path: Sources/ControlChartRendering
+    settings:
+      base:
+        MACH_O_TYPE: staticlib
+        DEFINES_MODULE: "YES"
+        GENERATE_INFOPLIST_FILE: "YES"
+    dependencies:
+      - target: ControlChart
+
+  ControlChartAppUI:
+    type: framework
+    platform: iOS
+    sources:
+      - path: Sources/ControlChartAppUI
+    settings:
+      base:
+        MACH_O_TYPE: staticlib
+        DEFINES_MODULE: "YES"
+        GENERATE_INFOPLIST_FILE: "YES"
+    dependencies:
+      - target: ControlChart
+      - target: ControlChartStore
+      - target: ControlChartRendering
+
   ControlChartApp:
     type: application
     platform: iOS
@@ -25,14 +79,10 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.wernerlouw.ControlChartApp
         GENERATE_INFOPLIST_FILE: NO
     dependencies:
-      - package: ControlChartPackage
-        product: ControlChart
-      - package: ControlChartPackage
-        product: ControlChartStore
-      - package: ControlChartPackage
-        product: ControlChartRendering
-      - package: ControlChartPackage
-        product: ControlChartAppUI
+      - target: ControlChart
+      - target: ControlChartStore
+      - target: ControlChartRendering
+      - target: ControlChartAppUI
 
 schemes:
   ControlChartApp:

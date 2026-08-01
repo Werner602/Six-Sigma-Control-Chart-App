@@ -24,7 +24,6 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.wernerlouw.ControlChartApp
         GENERATE_INFOPLIST_FILE: NO
-        CODE_SIGNING_ALLOWED: "NO"
     dependencies:
       - package: ControlChartPackage
         product: ControlChart

@@ -1,0 +1,44 @@
+name: ControlChartApp
+options:
+  bundleIdPrefix: com.wernerlouw
+  createIntermediateGroups: true
+  deploymentTarget:
+    iOS: "16.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+
+packages:
+  ControlChartPackage:
+    path: .
+
+targets:
+  ControlChartApp:
+    type: application
+    platform: iOS
+    sources:
+      - path: ControlChartApp
+    info:
+      path: ControlChartApp/Info.plist
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.wernerlouw.ControlChartApp
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGNING_ALLOWED: "NO"
+    dependencies:
+      - package: ControlChartPackage
+        product: ControlChart
+      - package: ControlChartPackage
+        product: ControlChartStore
+      - package: ControlChartPackage
+        product: ControlChartRendering
+      - package: ControlChartPackage
+        product: ControlChartAppUI
+
+schemes:
+  ControlChartApp:
+    build:
+      targets:
+        ControlChartApp: all
+    run:
+      config: Debug

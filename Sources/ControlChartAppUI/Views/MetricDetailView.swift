@@ -61,6 +61,14 @@ public struct MetricDetailView: View {
                         systemImage: "point.3.connected.trianglepath.dotted",
                         message: "Add data points to see the control chart."
                     )
+                    Button {
+                        showingDataEntry = true
+                    } label: {
+                        Label("Add Data Point", systemImage: "plus")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .padding(.horizontal)
                 } else {
                     EmptyStateView(
                         title: "Not Enough Data",
@@ -97,7 +105,11 @@ public struct MetricDetailView: View {
             }
         }
         .sheet(isPresented: $showingDataTable) {
-            DataTableView(dataPoints: viewModel.dataPoints, onDelete: viewModel.deleteDataPoint)
+            DataTableView(
+                dataPoints: viewModel.dataPoints,
+                onDelete: viewModel.deleteDataPoint,
+                onAdd: viewModel.addDataPoint
+            )
         }
         .sheet(isPresented: $showingExport) {
             ExportView(
@@ -208,27 +220,40 @@ struct DataEntryView: View {
 /// Sheet showing raw data points in a table.
 struct DataTableView: View {
 
+    @Environment(\.dismiss) private var dismiss
+    @State private var showingAddPoint = false
     let dataPoints: [DataPointRecord]
     let onDelete: (UUID) -> Void
+    let onAdd: (Double) -> Void
 
     var body: some View {
         NavigationStack {
-            List {
-                ForEach(dataPoints, id: \.id) { dp in
-                    HStack {
-                        Text(dp.value, format: .number.precision(.fractionLength(2)))
-                            .font(.body.monospacedDigit())
-                        Spacer()
-                        if let ts = dp.timestamp {
-                            Text(ts, format: .dateTime)
-                                .font(.caption)
-                                .foregroundColor(.secondary)
+            Group {
+                if dataPoints.isEmpty {
+                    EmptyStateView(
+                        title: "No Data Points",
+                        systemImage: "chart.xyaxis.line",
+                        message: "Tap + to add your first data point."
+                    )
+                } else {
+                    List {
+                        ForEach(dataPoints, id: \.id) { dp in
+                            HStack {
+                                Text(dp.value, format: .number.precision(.fractionLength(2)))
+                                    .font(.body.monospacedDigit())
+                                Spacer()
+                                if let ts = dp.timestamp {
+                                    Text(ts, format: .dateTime)
+                                        .font(.caption)
+                                        .foregroundColor(.secondary)
+                                }
+                            }
                         }
-                    }
-                }
-                .onDelete { offsets in
-                    for idx in offsets {
-                        onDelete(dataPoints[idx].id)
+                        .onDelete { offsets in
+                            for idx in offsets {
+                                onDelete(dataPoints[idx].id)
+                            }
+                        }
                     }
                 }
             }
@@ -236,6 +261,24 @@ struct DataTableView: View {
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Done") { dismiss() }
+                }
+                ToolbarItem(placement: .primaryAction) {
+                    Button {
+                        showingAddPoint = true
+                    } label: {
+                        Image(systemName: "plus")
+                    }
+                    .accessibilityLabel("Add Data Point")
+                }
+            }
+            .sheet(isPresented: $showingAddPoint) {
+                DataEntryView { value in
+                    onAdd(value)
+                }
+            }
         }
     }
 }

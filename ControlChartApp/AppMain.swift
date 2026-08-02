@@ -1,6 +1,7 @@
 import SwiftUI
 import ControlChartAppUI
 import ControlChartStore
+import DuckDB
 
 @main
 struct ControlChartApp: App {
@@ -44,7 +45,21 @@ private class AppModel: ObservableObject {
             }
             self.store = store
         } catch {
-            self.errorMessage = error.localizedDescription
+            self.errorMessage = Self.describe(error)
         }
+    }
+
+    /// Extracts a readable message from DuckDB/other errors.
+    private static func describe(_ error: Error) -> String {
+        if case let DatabaseError.databaseFailedToInitialize(reason: reason) = error {
+            return reason ?? "Database failed to initialize"
+        }
+        if case DatabaseError.connectionFailedToInitialize = error {
+            return "Database connection failed"
+        }
+        if case let DatabaseError.connectionQueryError(reason: reason) = error {
+            return reason ?? "Database query failed"
+        }
+        return error.localizedDescription
     }
 }

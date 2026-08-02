@@ -29,4 +29,29 @@ final class SeedDemoDataTests: XCTestCase {
         XCTAssertEqual(metrics.count, 1)
         XCTAssertEqual(metrics[0].name, "Existing")
     }
+
+    // MARK: - Corrupt database recovery
+
+    func test_corruptDatabaseFile_isBackedUp_andFreshDBCreated() throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("cc-corrupt-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let fileURL = dir.appendingPathComponent("control_chart.duckdb")
+        // Write garbage — an unreadable "database"
+        try Data("this is not a duckdb file at all".utf8).write(to: fileURL)
+
+        let store = try DuckDBControlChartStore(at: fileURL)
+        try store.createTablesIfNeeded()
+        _ = try store.createMetric(name: "Recovered", unit: "")
+
+        let metrics = try store.getAllMetrics()
+        XCTAssertEqual(metrics.map(\.name), ["Recovered"])
+
+        // The corrupt file must have been moved aside (backup present)
+        let backups = try FileManager.default.contentsOfDirectory(atPath: dir.path)
+            .filter { $0.contains("corrupt") }
+        XCTAssertFalse(backups.isEmpty, "expected a corrupt-backup file")
+    }
 }

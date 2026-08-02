@@ -76,6 +76,7 @@ public final class DuckDBControlChartStore {
         #if os(iOS)
         let base = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
             ?? FileManager.default.temporaryDirectory
+        try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
         return base.appendingPathComponent("control_chart.duckdb")
         #else
         if let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first {
@@ -91,16 +92,44 @@ public final class DuckDBControlChartStore {
         if inMemory {
             database = try Database(store: .inMemory)
         } else {
-            let fileURL = Self.defaultDatabaseURL()
-            database = try Database(store: .file(at: fileURL))
+            database = try Self.openDatabase(at: Self.defaultDatabaseURL())
         }
         self.connection = try database.connect()
     }
 
     /// Opens the store at an explicit file URL (used by seeding and tests).
     public init(at fileURL: URL) throws {
-        let database = try Database(store: .file(at: fileURL))
+        let database = try Self.openDatabase(at: fileURL)
         self.connection = try database.connect()
+    }
+
+    /// Opens a database file, recovering from corrupt/incompatible files by
+    /// moving them aside (timestamped backup) and creating a fresh database.
+    private static func openDatabase(at fileURL: URL) throws -> Database {
+        do {
+            return try Database(store: .file(at: fileURL))
+        } catch {
+            // Never brick the app on a bad DB file: keep a backup, start fresh.
+            backupCorruptDatabase(at: fileURL)
+            return try Database(store: .file(at: fileURL))
+        }
+    }
+
+    /// Renames a database that failed to open (plus its WAL) to a timestamped
+    /// backup so a fresh database can be created in its place.
+    static func backupCorruptDatabase(at fileURL: URL) {
+        let fm = FileManager.default
+        let stamp = Int(Date().timeIntervalSince1970)
+        let backupBase = fileURL.deletingLastPathComponent()
+            .appendingPathComponent("\(fileURL.deletingPathExtension().lastPathComponent)-corrupt-\(stamp)")
+
+        for suffix in ["", ".wal", ".tmp"] {
+            let src = URL(fileURLWithPath: fileURL.path + suffix)
+            let dst = URL(fileURLWithPath: backupBase.path + suffix)
+            if fm.fileExists(atPath: src.path) {
+                try? fm.moveItem(at: src, to: dst)
+            }
+        }
     }
 
     public func createTablesIfNeeded() throws {

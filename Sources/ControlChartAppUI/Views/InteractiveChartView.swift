@@ -42,7 +42,14 @@ public struct InteractiveChartView: View {
 
             ZStack(alignment: .topLeading) {
                 // Rendered chart
-                if let cgImage = try? ChartRenderer.renderFullChart(result: result, size: geo.size) {
+                let specialIndices = Set(specialCauses.map { $0.dataPointIndex })
+                let timestamps: [Date?] = dataPoints.map { $0.timestamp }
+                if let cgImage = try? ChartRenderer.renderFullChart(
+                    result: result,
+                    size: geo.size,
+                    specialCauseIndices: specialIndices,
+                    timestamps: timestamps
+                ) {
                     Image(decorative: cgImage, scale: 1.0)
                         .frame(width: geo.size.width, height: geo.size.height)
                 }
@@ -198,11 +205,12 @@ public struct InteractiveChartView: View {
 // MARK: - Chart rect computation
 
 /// The individuals-chart region of the full rendered I-MR chart.
-/// (The renderer lays out individuals at the top 60%, MR at the bottom 40%.)
+/// (The renderer lays out individuals at the top 60%, MR at the bottom 40%.
+/// Must match ChartRenderer.renderIndividualsChart's chartRect exactly.)
 func individualsChartRect(from size: CGSize) -> CGRect {
     let margin: CGFloat = 50
-    let indHeight = size.height * 0.6
-    return CGRect(x: margin, y: 10, width: max(size.width - margin - 10, 50), height: max(indHeight - 20, 50))
+    let individualsHeight = size.height * 0.6
+    return CGRect(x: margin, y: 20, width: size.width - margin - 10, height: individualsHeight - 40)
 }
 
 // MARK: - Add Note Row

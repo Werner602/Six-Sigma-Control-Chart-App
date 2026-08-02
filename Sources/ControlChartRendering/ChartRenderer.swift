@@ -1,5 +1,6 @@
 import Foundation
 import CoreGraphics
+import CoreText
 import ControlChart
 
 /// Color palette for control chart elements
@@ -29,10 +30,15 @@ public enum ChartColors {
 public enum ChartRenderer {
 
     /// Renders just the Individuals chart to a CGImage.
-    public static func renderIndividualsChart(result: IMRResult, size: CGSize) throws -> CGImage {
+    public static func renderIndividualsChart(
+        result: IMRResult,
+        size: CGSize,
+        specialCauseIndices: Set<Int> = [],
+        timestamps: [Date?] = []
+    ) throws -> CGImage {
         let margin: CGFloat = 50
         let chartRect = CGRect(x: margin, y: 20, width: size.width - margin - 10, height: size.height - 40)
-        let layout = ChartLayout(result: result, chartRect: chartRect)
+        let layout = ChartLayout(result: result, chartRect: chartRect, timestamps: timestamps)
 
         return try renderToBitmap(size: size) { ctx in
             drawBackground(ctx: ctx, size: size)
@@ -40,7 +46,10 @@ public enum ChartRenderer {
             drawControlLimits(ctx: ctx, layout: layout)
             drawCentreLine(ctx: ctx, layout: layout)
             drawDataLine(ctx: ctx, layout: layout, result: result)
-            drawDataPoints(ctx: ctx, layout: layout, result: result)
+            drawDataPoints(ctx: ctx, layout: layout, result: result, specialCauseIndices: specialCauseIndices)
+            if layout.timeFractions != nil {
+                drawDateLabels(ctx: ctx, layout: layout, timestamps: timestamps)
+            }
         }
     }
 
@@ -60,7 +69,12 @@ public enum ChartRenderer {
     }
 
     /// Renders the combined I-MR chart (individuals on top, MR below).
-    public static func renderFullChart(result: IMRResult, size: CGSize) throws -> CGImage {
+    public static func renderFullChart(
+        result: IMRResult,
+        size: CGSize,
+        specialCauseIndices: Set<Int> = [],
+        timestamps: [Date?] = []
+    ) throws -> CGImage {
         let totalHeight = size.height
         let individualsHeight = totalHeight * 0.6
         let mrHeight = totalHeight * 0.4
@@ -68,7 +82,12 @@ public enum ChartRenderer {
         let individualsSize = CGSize(width: size.width, height: individualsHeight)
         let mrSize = CGSize(width: size.width, height: mrHeight)
 
-        let individualsImage = try renderIndividualsChart(result: result, size: individualsSize)
+        let individualsImage = try renderIndividualsChart(
+            result: result,
+            size: individualsSize,
+            specialCauseIndices: specialCauseIndices,
+            timestamps: timestamps
+        )
         let mrImage = try renderMRChart(result: result, size: mrSize)
 
         // Combine vertically
@@ -113,12 +132,45 @@ public enum ChartRenderer {
         ctx.strokePath()
     }
 
-    private static func drawDataPoints(ctx: CGContext, layout: ChartLayout, result: IMRResult) {
+    private static func drawDataPoints(ctx: CGContext, layout: ChartLayout, result: IMRResult, specialCauseIndices: Set<Int>) {
         for (index, point) in layout.dataPointPositions.enumerated() {
-            let isSpecial = index < result.values.count &&
-                (result.values[index] > result.ucl || result.values[index] < result.lcl)
+            let isSpecial = specialCauseIndices.contains(index)
+            if isSpecial {
+                // Highlight ring around special-cause points
+                ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+                ctx.fillEllipse(in: CGRect(x: point.x - 6, y: point.y - 6, width: 12, height: 12))
+            }
             ctx.setFillColor(isSpecial ? ChartColors.specialCause : ChartColors.dataPoint)
             ctx.fillEllipse(in: CGRect(x: point.x - 3, y: point.y - 3, width: 6, height: 6))
+        }
+    }
+
+    /// Draws a few date labels under the chart when timestamps are present.
+    private static func drawDateLabels(ctx: CGContext, layout: ChartLayout, timestamps: [Date?]) {
+        let dates = timestamps.compactMap { $0 }
+        guard dates.count >= 2, dates.count == layout.dataPointPositions.count else { return }
+
+        // Pick evenly spread labels: first, last, and up to 3 in between.
+        let total = dates.count
+        let labelIndices = stride(from: 0, to: total, by: max(1, total / 5))
+        let fmt = DateFormatter()
+        fmt.dateFormat = "MM/dd"
+
+        let font = CTFontCreateWithName("Helvetica" as CFString, 10, nil)
+        let attrs: [CFString: Any] = [
+            kCTFontAttributeName: font,
+            kCTForegroundColorAttributeName: CGColor(gray: 0.35, alpha: 1),
+        ]
+
+        for idx in labelIndices {
+            let point = layout.dataPointPositions[idx]
+            let text = fmt.string(from: dates[idx]) as CFString
+            let attributed = CFAttributedStringCreate(nil, text, attrs as CFDictionary)
+            guard let attributed else { continue }
+            let line = CTLineCreateWithAttributedString(attributed)
+            let width = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
+            ctx.textPosition = CGPoint(x: point.x - width / 2, y: layout.chartRect.maxY + 8)
+            CTLineDraw(line, ctx)
         }
     }
 

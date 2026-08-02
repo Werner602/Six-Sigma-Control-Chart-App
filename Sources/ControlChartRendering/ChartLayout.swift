@@ -29,8 +29,26 @@ public struct ChartLayout {
     public let zoneBoundaries: [ChartZone: CGFloat]
     public let dataPointPositions: [CGPoint]
 
-    public init(result: IMRResult, chartRect: CGRect) {
+    /// Time fractions (0...1) per data point, when timestamps are usable.
+    /// nil when points are spaced evenly by index instead.
+    public let timeFractions: [CGFloat]?
+
+    public init(result: IMRResult, chartRect: CGRect, timestamps: [Date?] = []) {
         self.chartRect = chartRect
+
+        // Decide x mapping: proportional to time when usable, else even spacing.
+        let usableTimestamps = timestamps.count == result.values.count && timestamps.allSatisfy { $0 != nil }
+        var fractions: [CGFloat]? = nil
+        if usableTimestamps {
+            let times = timestamps.map { $0!.timeIntervalSince1970 }
+            let minT = times.min() ?? 0
+            let maxT = times.max() ?? 0
+            if maxT > minT {
+                let span = maxT - minT
+                fractions = times.map { CGFloat(($0 - minT) / span) }
+            }
+        }
+        self.timeFractions = fractions
 
         let sigma = CGFloat(result.estimatedSigma)
         let cl = CGFloat(result.centreLine)
@@ -65,19 +83,29 @@ public struct ChartLayout {
 
         // Data point positions
         let count = result.values.count
-        let xSpacing: CGFloat
-        if count <= 1 {
-            xSpacing = 0
-        } else {
-            let availableWidth = chartRect.width - 2 * Self.pointMargin
-            xSpacing = availableWidth / CGFloat(count - 1)
-        }
+        let availableWidth = chartRect.width - 2 * Self.pointMargin
 
         var positions: [CGPoint] = []
-        for (index, value) in result.values.enumerated() {
-            let x = chartRect.minX + Self.pointMargin + xSpacing * CGFloat(index)
-            let y = Self.valueToY(CGFloat(value), yAxisMin: yAxisMin, yAxisMax: yAxisMax, chartRect: chartRect)
-            positions.append(CGPoint(x: x, y: y))
+        if let fractions, count > 0 {
+            // Time-proportional spacing
+            for (index, value) in result.values.enumerated() {
+                let x = chartRect.minX + Self.pointMargin + fractions[index] * availableWidth
+                let y = Self.valueToY(CGFloat(value), yAxisMin: yAxisMin, yAxisMax: yAxisMax, chartRect: chartRect)
+                positions.append(CGPoint(x: x, y: y))
+            }
+        } else {
+            // Even index-based spacing
+            let xSpacing: CGFloat
+            if count <= 1 {
+                xSpacing = 0
+            } else {
+                xSpacing = availableWidth / CGFloat(count - 1)
+            }
+            for (index, value) in result.values.enumerated() {
+                let x = chartRect.minX + Self.pointMargin + xSpacing * CGFloat(index)
+                let y = Self.valueToY(CGFloat(value), yAxisMin: yAxisMin, yAxisMax: yAxisMax, chartRect: chartRect)
+                positions.append(CGPoint(x: x, y: y))
+            }
         }
         self.dataPointPositions = positions
     }

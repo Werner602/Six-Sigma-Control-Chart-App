@@ -57,9 +57,9 @@ public final class MetricDetailViewModel: ObservableObject {
         isLoading = false
     }
 
-    public func addDataPoint(value: Double) {
+    public func addDataPoint(value: Double, timestamp: Date? = nil) {
         do {
-            try store.createDataPoint(metricID: metricID, value: value, timestamp: nil)
+            try store.createDataPoint(metricID: metricID, value: value, timestamp: timestamp)
             loadData()
         } catch {
             errorMessage = error.localizedDescription

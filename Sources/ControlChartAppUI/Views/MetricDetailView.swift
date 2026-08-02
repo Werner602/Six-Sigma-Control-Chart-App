@@ -100,8 +100,8 @@ public struct MetricDetailView: View {
             }
         }
         .sheet(isPresented: $showingDataEntry) {
-            DataEntryView { value in
-                viewModel.addDataPoint(value: value)
+            DataEntryView { value, date in
+                viewModel.addDataPoint(value: value, timestamp: date)
             }
         }
         .sheet(isPresented: $showingDataTable) {
@@ -185,15 +185,21 @@ struct DataEntryView: View {
 
     @Environment(\.dismiss) private var dismiss
     @State private var valueText = ""
-    let onSave: (Double) -> Void
+    @State private var timestamp = Date()
+    let onSave: (Double, Date) -> Void
 
     var body: some View {
         NavigationStack {
             Form {
-                TextField("Value", text: $valueText)
-                    #if os(iOS)
-                    .keyboardType(.decimalPad)
-                    #endif
+                Section("Value") {
+                    TextField("Value", text: $valueText)
+                        #if os(iOS)
+                        .keyboardType(.decimalPad)
+                        #endif
+                }
+                Section("Date") {
+                    DatePicker("Recorded", selection: $timestamp, displayedComponents: [.date, .hourAndMinute])
+                }
             }
             .navigationTitle("Add Data Point")
             #if os(iOS)
@@ -206,7 +212,7 @@ struct DataEntryView: View {
                 ToolbarItem(placement: .primaryAction) {
                     Button("Save") {
                         if let value = Double(valueText) {
-                            onSave(value)
+                            onSave(value, timestamp)
                         }
                         dismiss()
                     }
@@ -224,7 +230,7 @@ struct DataTableView: View {
     @State private var showingAddPoint = false
     let dataPoints: [DataPointRecord]
     let onDelete: (UUID) -> Void
-    let onAdd: (Double) -> Void
+    let onAdd: (Double, Date) -> Void
 
     var body: some View {
         NavigationStack {
@@ -275,8 +281,8 @@ struct DataTableView: View {
                 }
             }
             .sheet(isPresented: $showingAddPoint) {
-                DataEntryView { value in
-                    onAdd(value)
+                DataEntryView { value, date in
+                    onAdd(value, date)
                 }
             }
         }

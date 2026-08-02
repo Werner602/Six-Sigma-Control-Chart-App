@@ -133,4 +133,59 @@ final class ChartLayoutTests: XCTestCase {
             XCTAssertEqual(mrLayout.dataPointPositions[i].x, expectedMidX, accuracy: 0.001)
         }
     }
+
+    // MARK: - Time-based x positioning
+
+    func test_timestamps_space_points_proportionally_to_time() {
+        let result = ControlChartEngine.computeIMR(values: sampleValues)
+        let chartRect = CGRect(x: 60, y: 10, width: 240, height: 140)
+
+        // Five points at day 0, 1, 2, 5, 5+ (uneven gaps)
+        let day: TimeInterval = 86_400
+        let t0 = Date(timeIntervalSince1970: day * 100)
+        let timestamps: [Date?] = [
+            t0,
+            t0.addingTimeInterval(day),
+            t0.addingTimeInterval(day * 2),
+            t0.addingTimeInterval(day * 5),
+            t0.addingTimeInterval(day * 8),
+        ]
+
+        let layout = ChartLayout(result: result, chartRect: chartRect, timestamps: timestamps)
+
+        XCTAssertEqual(layout.dataPointPositions.count, 5)
+        let x0 = layout.dataPointPositions[0].x
+        let x1 = layout.dataPointPositions[1].x
+        let x2 = layout.dataPointPositions[2].x
+        let x4 = layout.dataPointPositions[4].x
+
+        // x1 should be 1/8 of the way between x0 and x4 (day 1 of 8)
+        XCTAssertEqual((x1 - x0) / (x4 - x0), 1.0 / 8.0, accuracy: 0.001)
+        // x2 at day 2 of 8
+        XCTAssertEqual((x2 - x0) / (x4 - x0), 2.0 / 8.0, accuracy: 0.001)
+        // timeFractions are non-nil
+        XCTAssertNotNil(layout.timeFractions)
+    }
+
+    func test_missing_timestamps_fall_back_to_even_spacing() {
+        let result = ControlChartEngine.computeIMR(values: sampleValues)
+        let chartRect = CGRect(x: 60, y: 10, width: 240, height: 140)
+
+        // All-nil timestamps -> even spacing, no time fractions
+        let layout = ChartLayout(result: result, chartRect: chartRect, timestamps: [nil, nil, nil, nil, nil])
+        XCTAssertNil(layout.timeFractions)
+
+        let spacing = layout.dataPointPositions[1].x - layout.dataPointPositions[0].x
+        XCTAssertEqual(layout.dataPointPositions[2].x - layout.dataPointPositions[1].x, spacing, accuracy: 0.001)
+    }
+
+    func test_identical_timestamps_fall_back_to_even_spacing() {
+        let result = ControlChartEngine.computeIMR(values: sampleValues)
+        let chartRect = CGRect(x: 60, y: 10, width: 240, height: 140)
+
+        // Same timestamp for all -> no span -> even spacing
+        let t = Date()
+        let layout = ChartLayout(result: result, chartRect: chartRect, timestamps: [t, t, t, t, t])
+        XCTAssertNil(layout.timeFractions)
+    }
 }

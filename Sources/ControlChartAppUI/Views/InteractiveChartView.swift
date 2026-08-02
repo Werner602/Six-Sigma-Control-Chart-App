@@ -14,13 +14,24 @@ public struct InteractiveChartView: View {
     let store: DuckDBControlChartStore
     let metricID: UUID
 
-    @State private var selectedPoint: DataPointRecord?
-    @State private var selectedSPC: SpecialCauseFlag?
-    @State private var showingDetails = false
-    @State private var showingInvestigation = false
     @State private var pointNotes: [NoteRecord] = []
-    @State private var investigationSCID: UUID?
+    @State private var investigationError: String?
     @State private var isPaidUser = false  // TODO: wire to StoreKit
+
+    /// Single sheet presentation (one sheet modifier — avoids iOS 16 multi-sheet conflicts).
+    private enum ActiveSheet: Identifiable {
+        case pointDetails(DataPointRecord)
+        case investigation(SpecialCauseFlag)
+
+        var id: String {
+            switch self {
+            case .pointDetails(let dp): return "details-\(dp.id.uuidString)"
+            case .investigation(let spc): return "investigation-\(spc.id)"
+            }
+        }
+    }
+
+    @State private var activeSheet: ActiveSheet? = nil
 
     public init(
         result: IMRResult,
@@ -61,11 +72,13 @@ public struct InteractiveChartView: View {
                 }
             }
         }
-        .sheet(isPresented: $showingDetails) {
-            dataPointDetailsSheet
-        }
-        .sheet(isPresented: $showingInvestigation) {
-            investigationSheet
+        .sheet(item: $activeSheet) { sheet in
+            switch sheet {
+            case .pointDetails(let dp):
+                dataPointDetailsSheet(point: dp)
+            case .investigation(let spc):
+                investigationSheet(spc: spc)
+            }
         }
     }
 
@@ -85,6 +98,7 @@ public struct InteractiveChartView: View {
         }
         .position(x: position.x, y: position.y)
         .buttonStyle(.plain)
+        .accessibilityIdentifier(isSpecial ? "chart.spc.\(index)" : "chart.point.\(index)")
     }
 
     // MARK: - Tap handling
@@ -97,22 +111,19 @@ public struct InteractiveChartView: View {
         pointNotes = (try? store.getNotes(dataPointID: dp.id)) ?? []
 
         if let spc = specialCauses.first(where: { $0.dataPointIndex == index }) {
-            // It's a special cause — open investigation
-            selectedSPC = spc
-            resolveInvestigationSCID(for: spc)
-            showingInvestigation = true
+            // It's a special cause — open investigation (SCID resolved at sheet presentation)
+            activeSheet = .investigation(spc)
         } else {
             // Regular data point — show details + notes
-            selectedPoint = dp
-            showingDetails = true
+            activeSheet = .pointDetails(dp)
         }
     }
 
     // MARK: - Investigation sheet
 
-    private var investigationSheet: some View {
+    private func investigationSheet(spc: SpecialCauseFlag) -> some View {
         Group {
-            if let spc = selectedSPC, let scID = investigationSCID {
+            if let scID = resolveInvestigationSCID(for: spc) {
                 if isPaidUser {
                     DMAICView(
                         specialCauseID: scID,
@@ -129,21 +140,50 @@ public struct InteractiveChartView: View {
                     )
                 }
             } else {
-                Text("Unable to open investigation")
+                VStack(spacing: 8) {
+                    Text("Unable to open investigation")
+                        .font(.headline)
+                    Text("spc=\(spc.spcID) idx=\(spc.dataPointIndex) points=\(dataPoints.count)")
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+                    if let error = investigationError {
+                        Text(error)
+                            .font(.caption)
+                            .foregroundColor(.red)
+                            .multilineTextAlignment(.center)
+                    } else {
+                        Text("scID=nil, no error captured")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                    Button("Close") { activeSheet = nil }
+                        .buttonStyle(.bordered)
+                }
+                .padding()
             }
         }
     }
 
-    private func resolveInvestigationSCID(for spc: SpecialCauseFlag) {
-        guard spc.dataPointIndex < dataPoints.count else { return }
-        let dpID = dataPoints[spc.dataPointIndex].id
-        if let existing = try? store.getSpecialCauses(metricID: metricID).first(where: {
-            $0.dataPointID == dpID && $0.ruleViolated == spc.rule
-        }) {
-            investigationSCID = existing.id
-            return
+    /// Finds the existing special-cause record for the flag, or creates one.
+    /// Returns the record's UUID, or nil on failure (investigationError set).
+    private func resolveInvestigationSCID(for spc: SpecialCauseFlag) -> UUID? {
+        guard spc.dataPointIndex < dataPoints.count else {
+            investigationError = "Flag index \(spc.dataPointIndex) out of range (\(dataPoints.count) points)"
+            return nil
         }
-        investigationSCID = try? store.createSpecialCause(metricID: metricID, dataPointID: dpID, ruleViolated: spc.rule)
+        let dpID = dataPoints[spc.dataPointIndex].id
+        do {
+            if let existing = try store.getSpecialCauses(metricID: metricID).first(where: {
+                $0.dataPointID == dpID && $0.ruleViolated == spc.rule
+            }) {
+                return existing.id
+            }
+            let scID = try store.createSpecialCause(metricID: metricID, dataPointID: dpID, ruleViolated: spc.rule)
+            return scID
+        } catch {
+            investigationError = error.localizedDescription
+            return nil
+        }
     }
 
     private func loadInvestigationJSON(specialCauseID: UUID) -> String? {
@@ -153,39 +193,37 @@ public struct InteractiveChartView: View {
 
     // MARK: - Data point details sheet
 
-    private var dataPointDetailsSheet: some View {
+    private func dataPointDetailsSheet(point: DataPointRecord) -> some View {
         NavigationStack {
             List {
-                if let dp = selectedPoint {
-                    Section("Value") {
-                        Text(dp.value, format: .number.precision(.fractionLength(2)))
-                            .font(.title2)
-                        if let ts = dp.timestamp {
-                            Text("Recorded: \(ts, format: .dateTime)")
-                                .font(.caption)
+                Section("Value") {
+                    Text(point.value, format: .number.precision(.fractionLength(2)))
+                        .font(.title2)
+                    if let ts = point.timestamp {
+                        Text("Recorded: \(ts, format: .dateTime)")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                }
+
+                Section("Notes") {
+                    if pointNotes.isEmpty {
+                        Text("No notes for this data point.")
+                            .foregroundColor(.secondary)
+                    }
+                    ForEach(pointNotes, id: \.id) { note in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(note.text)
+                            Text(note.createdAt, format: .dateTime)
+                                .font(.caption2)
                                 .foregroundColor(.secondary)
                         }
                     }
+                }
 
-                    Section("Notes") {
-                        if pointNotes.isEmpty {
-                            Text("No notes for this data point.")
-                                .foregroundColor(.secondary)
-                        }
-                        ForEach(pointNotes, id: \.id) { note in
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(note.text)
-                                Text(note.createdAt, format: .dateTime)
-                                    .font(.caption2)
-                                    .foregroundColor(.secondary)
-                            }
-                        }
-                    }
-
-                    Section {
-                        AddNoteRow(dataPointID: dp.id, store: store) {
-                            pointNotes = (try? store.getNotes(dataPointID: dp.id)) ?? []
-                        }
+                Section {
+                    AddNoteRow(dataPointID: point.id, store: store) {
+                        pointNotes = (try? store.getNotes(dataPointID: point.id)) ?? []
                     }
                 }
             }
@@ -195,7 +233,7 @@ public struct InteractiveChartView: View {
             #endif
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { showingDetails = false }
+                    Button("Done") { activeSheet = nil }
                 }
             }
         }

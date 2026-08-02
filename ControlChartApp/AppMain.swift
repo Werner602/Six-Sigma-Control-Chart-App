@@ -39,6 +39,9 @@ private class AppModel: ObservableObject {
         do {
             let store = try DuckDBControlChartStore(inMemory: false)
             try store.createTablesIfNeeded()
+            if ProcessInfo.processInfo.arguments.contains("-seedDemoData") {
+                try store.seedDemoDataIfEmpty()
+            }
             self.store = store
         } catch {
             self.errorMessage = error.localizedDescription

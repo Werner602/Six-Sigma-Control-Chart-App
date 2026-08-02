@@ -72,22 +72,38 @@ targets:
     platform: iOS
     sources:
       - path: ControlChartApp
-    info:
-      path: ControlChartApp/Info.plist
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.wernerlouw.ControlChartApp
         GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: ControlChartApp/Info.plist
     dependencies:
       - target: ControlChart
       - target: ControlChartStore
       - target: ControlChartRendering
       - target: ControlChartAppUI
 
+  ControlChartAppUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: UITests
+    dependencies:
+      - target: ControlChartApp
+    settings:
+      base:
+        TEST_TARGET_NAME: ControlChartApp
+        GENERATE_INFOPLIST_FILE: "YES"
+
 schemes:
   ControlChartApp:
     build:
       targets:
         ControlChartApp: all
+        ControlChartAppUITests: [test]
     run:
       config: Debug
+    test:
+      config: Debug
+      targets:
+        - ControlChartAppUITests

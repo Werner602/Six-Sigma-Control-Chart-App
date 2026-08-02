@@ -97,6 +97,12 @@ public final class DuckDBControlChartStore {
         self.connection = try database.connect()
     }
 
+    /// Opens the store at an explicit file URL (used by seeding and tests).
+    public init(at fileURL: URL) throws {
+        let database = try Database(store: .file(at: fileURL))
+        self.connection = try database.connect()
+    }
+
     public func createTablesIfNeeded() throws {
         // Use query() instead of execute() for better error reporting
         let sql1 = """
@@ -167,6 +173,29 @@ public final class DuckDBControlChartStore {
     public func deleteMetric(id: UUID) throws {
         let _ = try connection.query("DELETE FROM data_points WHERE metric_id = '\(id.uuidString)'")
         let _ = try connection.query("DELETE FROM metrics WHERE id = '\(id.uuidString)'")
+    }
+
+    /// Seeds two demo metrics with data that reliably triggers special causes.
+    /// No-op when metrics already exist. Used by UI tests and demo mode
+    /// (launch with `-seedDemoData`).
+    public func seedDemoDataIfEmpty() throws {
+        guard try metricCount() == 0 else { return }
+
+        // Metric 1: 14-point downtrend (triggers Rule 2 — run on one side)
+        let metricID = try createMetric(name: "Daily Output", unit: "units")
+        let day: TimeInterval = 86_400
+        let t0 = Date(timeIntervalSince1970: 1_750_000_000)
+        let downTrend = [10.0, 9.8, 9.5, 9.2, 8.8, 8.4, 8.0, 7.5, 7.0, 6.2, 5.5, 4.8, 4.0, 3.2]
+        for (i, v) in downTrend.enumerated() {
+            try createDataPoint(metricID: metricID, value: v, timestamp: t0.addingTimeInterval(day * Double(i)))
+        }
+
+        // Metric 2: spikes beyond limits (triggers Rule 1)
+        let metricID2 = try createMetric(name: "Reject Rate", unit: "%")
+        let spikes = [2.0, 2.1, 1.9, 2.0, 8.5, 2.2, 2.0, 1.8, 2.1, 2.3, 2.0, 9.0, 1.9, 2.2]
+        for (i, v) in spikes.enumerated() {
+            try createDataPoint(metricID: metricID2, value: v, timestamp: t0.addingTimeInterval(day * Double(i)))
+        }
     }
 
     @discardableResult

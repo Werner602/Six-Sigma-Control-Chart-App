@@ -188,4 +188,34 @@ final class ChartLayoutTests: XCTestCase {
         let layout = ChartLayout(result: result, chartRect: chartRect, timestamps: [t, t, t, t, t])
         XCTAssertNil(layout.timeFractions)
     }
+
+    func test_mrLayout_alignsWith_timeSpacedIndividuals() {
+        let result = ControlChartEngine.computeIMR(values: sampleValues)
+        let chartRect = CGRect(x: 60, y: 10, width: 240, height: 140)
+        let mrRect = CGRect(x: 60, y: 170, width: 240, height: 80)
+
+        let day: TimeInterval = 86_400
+        let t0 = Date(timeIntervalSince1970: day * 100)
+        let timestamps: [Date?] = [
+            t0,
+            t0.addingTimeInterval(day),
+            t0.addingTimeInterval(day * 3),
+            t0.addingTimeInterval(day * 4),
+            t0.addingTimeInterval(day * 9),
+        ]
+
+        let layout = ChartLayout(result: result, chartRect: chartRect, timestamps: timestamps)
+        let mrLayout = MRLayout(
+            result: result,
+            chartRect: mrRect,
+            individualsDataPointCount: sampleValues.count,
+            timestamps: timestamps
+        )
+
+        // MR[i] midpoint must sit halfway between individuals points i and i+1
+        for i in 0..<mrLayout.dataPointPositions.count {
+            let expectedMid = (layout.dataPointPositions[i].x + layout.dataPointPositions[i + 1].x) / 2
+            XCTAssertEqual(mrLayout.dataPointPositions[i].x, expectedMid, accuracy: 0.001)
+        }
+    }
 }

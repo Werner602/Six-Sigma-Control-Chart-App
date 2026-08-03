@@ -103,4 +103,26 @@ final class DuckDBControlChartStoreTests: XCTestCase {
         try store2.createTablesIfNeeded()
         XCTAssertEqual(try store2.getChartSettingsJSON(metricID: metricID), "{\"mode\":\"lastN\",\"windowSize\":7}")
     }
+
+    // MARK: - Process changes
+
+    func test_processChange_createListDelete() throws {
+        let store = try DuckDBControlChartStore(inMemory: true)
+        try store.createTablesIfNeeded()
+        let metricID = try store.createMetric(name: "PC", unit: "")
+
+        XCTAssertTrue(try store.getProcessChanges(metricID: metricID).isEmpty)
+
+        let id1 = try store.createProcessChange(metricID: metricID, dataPointIndex: 3, note: "New line installed")
+        let id2 = try store.createProcessChange(metricID: metricID, dataPointIndex: 8, note: "")
+
+        let changes = try store.getProcessChanges(metricID: metricID)
+        XCTAssertEqual(changes.count, 2)
+        XCTAssertEqual(changes.map(\.dataPointIndex), [3, 8])
+        XCTAssertEqual(changes[0].note, "New line installed")
+
+        try store.deleteProcessChange(id: id1)
+        let remaining = try store.getProcessChanges(metricID: metricID)
+        XCTAssertEqual(remaining.map(\.id), [id2])
+    }
 }

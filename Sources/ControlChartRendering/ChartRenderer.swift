@@ -34,7 +34,8 @@ public enum ChartRenderer {
         result: IMRResult,
         size: CGSize,
         specialCauseIndices: Set<Int> = [],
-        timestamps: [Date?] = []
+        timestamps: [Date?] = [],
+        processChangeIndices: Set<Int> = []
     ) throws -> CGImage {
         let margin: CGFloat = 50
         let chartRect = CGRect(x: margin, y: 20, width: size.width - margin - 10, height: size.height - 40)
@@ -45,6 +46,7 @@ public enum ChartRenderer {
             drawZoneShading(ctx: ctx, layout: layout, result: result)
             drawControlLimits(ctx: ctx, layout: layout)
             drawCentreLine(ctx: ctx, layout: layout)
+            drawProcessChanges(ctx: ctx, xPositions: layout.dataPointPositions.map(\.x), chartRect: layout.chartRect, indices: processChangeIndices)
             drawDataLine(ctx: ctx, layout: layout, result: result)
             drawDataPoints(ctx: ctx, layout: layout, result: result, specialCauseIndices: specialCauseIndices)
             if layout.timeFractions != nil {
@@ -54,16 +56,22 @@ public enum ChartRenderer {
     }
 
     /// Renders just the Moving Range chart to a CGImage.
-    public static func renderMRChart(result: IMRResult, size: CGSize) throws -> CGImage {
+    public static func renderMRChart(
+        result: IMRResult,
+        size: CGSize,
+        timestamps: [Date?] = [],
+        processChangeIndices: Set<Int> = []
+    ) throws -> CGImage {
         let margin: CGFloat = 50
         let chartRect = CGRect(x: margin, y: 20, width: size.width - margin - 10, height: size.height - 40)
-        let mrLayout = MRLayout(result: result, chartRect: chartRect, individualsDataPointCount: result.values.count)
+        let mrLayout = MRLayout(result: result, chartRect: chartRect, individualsDataPointCount: result.values.count, timestamps: timestamps)
 
         return try renderToBitmap(size: size) { ctx in
             drawBackground(ctx: ctx, size: size)
             drawHorizontalLine(ctx: ctx, y: mrLayout.mrUCLY, rect: chartRect, color: ChartColors.controlLimit, dashed: true)
             drawHorizontalLine(ctx: ctx, y: mrLayout.centreLineY, rect: chartRect, color: ChartColors.centreLine, dashed: false)
             drawHorizontalLine(ctx: ctx, y: mrLayout.mrLCLY, rect: chartRect, color: ChartColors.controlLimit, dashed: true)
+            drawProcessChanges(ctx: ctx, xPositions: mrLayout.individualXPositions, chartRect: chartRect, indices: processChangeIndices)
             drawMRData(ctx: ctx, mrLayout: mrLayout)
         }
     }
@@ -73,7 +81,8 @@ public enum ChartRenderer {
         result: IMRResult,
         size: CGSize,
         specialCauseIndices: Set<Int> = [],
-        timestamps: [Date?] = []
+        timestamps: [Date?] = [],
+        processChangeIndices: Set<Int> = []
     ) throws -> CGImage {
         let totalHeight = size.height
         let individualsHeight = totalHeight * 0.6
@@ -86,9 +95,14 @@ public enum ChartRenderer {
             result: result,
             size: individualsSize,
             specialCauseIndices: specialCauseIndices,
-            timestamps: timestamps
+            timestamps: timestamps,
+            processChangeIndices: processChangeIndices
         )
-        let mrImage = try renderMRChart(result: result, size: mrSize)
+        let mrImage = try renderMRChart(
+            result: result,
+            size: mrSize,
+            processChangeIndices: processChangeIndices
+        )
 
         // Combine vertically
         return try renderToBitmap(size: size) { ctx in
@@ -136,12 +150,12 @@ public enum ChartRenderer {
         for (index, point) in layout.dataPointPositions.enumerated() {
             let isSpecial = specialCauseIndices.contains(index)
             if isSpecial {
-                // Highlight ring around special-cause points
+                // Prominent highlight ring around special-cause points
                 ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
-                ctx.fillEllipse(in: CGRect(x: point.x - 6, y: point.y - 6, width: 12, height: 12))
+                ctx.fillEllipse(in: CGRect(x: point.x - 8, y: point.y - 8, width: 16, height: 16))
             }
             ctx.setFillColor(isSpecial ? ChartColors.specialCause : ChartColors.dataPoint)
-            ctx.fillEllipse(in: CGRect(x: point.x - 3, y: point.y - 3, width: 6, height: 6))
+            ctx.fillEllipse(in: CGRect(x: point.x - (isSpecial ? 4.5 : 3), y: point.y - (isSpecial ? 4.5 : 3), width: isSpecial ? 9 : 6, height: isSpecial ? 9 : 6))
         }
     }
 
@@ -172,6 +186,21 @@ public enum ChartRenderer {
             ctx.textPosition = CGPoint(x: point.x - width / 2, y: layout.chartRect.maxY + 8)
             CTLineDraw(line, ctx)
         }
+    }
+
+    /// Draws dashed vertical lines at the given x positions (process changes).
+    private static func drawProcessChanges(ctx: CGContext, xPositions: [CGFloat], chartRect: CGRect, indices: Set<Int>) {
+        guard !indices.isEmpty else { return }
+        ctx.setStrokeColor(CGColor(gray: 0.5, alpha: 0.85))
+        ctx.setLineWidth(1.2)
+        ctx.setLineDash(phase: 0, lengths: [5, 4])
+        for idx in indices where idx < xPositions.count {
+            let x = xPositions[idx]
+            ctx.move(to: CGPoint(x: x, y: chartRect.minY))
+            ctx.addLine(to: CGPoint(x: x, y: chartRect.maxY))
+        }
+        ctx.strokePath()
+        ctx.setLineDash(phase: 0, lengths: [])
     }
 
     private static func drawMRData(ctx: CGContext, mrLayout: MRLayout) {

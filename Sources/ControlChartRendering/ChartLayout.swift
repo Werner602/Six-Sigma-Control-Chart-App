@@ -163,11 +163,14 @@ public struct MRLayout {
     public let mrUCLY: CGFloat
     public let mrLCLY: CGFloat
     public let dataPointPositions: [CGPoint]
+    /// X positions of the individuals-chart points (same time mapping), used to
+    /// draw process-change lines at the correct x.
+    public let individualXPositions: [CGFloat]
 
     /// Number of data points on the individuals chart (used for x-spacing alignment).
     private let individualsDataPointCount: Int
 
-    public init(result: IMRResult, chartRect: CGRect, individualsDataPointCount: Int? = nil) {
+    public init(result: IMRResult, chartRect: CGRect, individualsDataPointCount: Int? = nil, timestamps: [Date?] = []) {
         self.chartRect = chartRect
         self.individualsDataPointCount = individualsDataPointCount ?? result.movingRanges.count
 
@@ -182,23 +185,42 @@ public struct MRLayout {
         self.mrUCLY = Self.valueToY(CGFloat(result.mrUCL), yAxisMin: yAxisMin, yAxisMax: yAxisMax, chartRect: chartRect)
         self.mrLCLY = Self.valueToY(CGFloat(result.mrLCL), yAxisMin: yAxisMin, yAxisMax: yAxisMax, chartRect: chartRect)
 
-        // Compute x-spacing matching the individuals chart's spacing
-        let individualsCount = self.individualsDataPointCount
-        let xSpacing: CGFloat
-        if individualsCount <= 1 {
-            xSpacing = 0
-        } else {
-            let availableWidth = chartRect.width - 2 * Self.pointMargin
-            xSpacing = availableWidth / CGFloat(individualsCount - 1)
+        // Time fractions (0...1) per individual point — same mapping as ChartLayout.
+        let count = self.individualsDataPointCount
+        var fractions: [CGFloat]? = nil
+        let usableTimestamps = timestamps.count == count && timestamps.allSatisfy { $0 != nil }
+        if usableTimestamps {
+            let times = timestamps.map { $0!.timeIntervalSince1970 }
+            let minT = times.min() ?? 0
+            let maxT = times.max() ?? 0
+            if maxT > minT {
+                let span = maxT - minT
+                fractions = times.map { CGFloat(($0 - minT) / span) }
+            }
         }
 
+        let availableWidth = chartRect.width - 2 * Self.pointMargin
+
+        // X positions of the individuals points (for change lines and alignment)
+        var individualXs: [CGFloat] = []
+        if let fractions {
+            individualXs = fractions.map { chartRect.minX + Self.pointMargin + $0 * availableWidth }
+        } else {
+            let xSpacing = count <= 1 ? 0 : availableWidth / CGFloat(count - 1)
+            individualXs = (0..<count).map { chartRect.minX + Self.pointMargin + xSpacing * CGFloat($0) }
+        }
+        self.individualXPositions = individualXs
+
         // MR data points correspond to gaps between consecutive values.
-        // Position MR[i] halfway between value[i] and value[i+1].
+        // Position MR[i] halfway between value[i] and value[i+1] (in time when available).
         var positions: [CGPoint] = []
         for (index, mrValue) in result.movingRanges.enumerated() {
-            let x0 = chartRect.minX + Self.pointMargin + xSpacing * CGFloat(index)
-            let x1 = chartRect.minX + Self.pointMargin + xSpacing * CGFloat(index + 1)
-            let midX = (x0 + x1) / 2
+            let midX: CGFloat
+            if individualXs.count > index + 1 {
+                midX = (individualXs[index] + individualXs[index + 1]) / 2
+            } else {
+                midX = chartRect.minX + Self.pointMargin + availableWidth / 2
+            }
             let y = Self.valueToY(CGFloat(mrValue), yAxisMin: yAxisMin, yAxisMax: yAxisMax, chartRect: chartRect)
             positions.append(CGPoint(x: midX, y: y))
         }

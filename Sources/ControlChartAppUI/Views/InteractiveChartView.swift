@@ -14,6 +14,7 @@ public struct InteractiveChartView: View {
     let store: DuckDBControlChartStore
     let metricID: UUID
     let chartType: ChartType?
+    let processChangeIndices: [Int]
 
     @State private var pointNotes: [NoteRecord] = []
     @State private var investigationError: String?
@@ -40,7 +41,8 @@ public struct InteractiveChartView: View {
         dataPoints: [DataPointRecord],
         store: DuckDBControlChartStore,
         metricID: UUID,
-        chartType: ChartType? = nil
+        chartType: ChartType? = nil,
+        processChangeIndices: [Int] = []
     ) {
         self.result = result
         self.specialCauses = specialCauses
@@ -48,6 +50,7 @@ public struct InteractiveChartView: View {
         self.store = store
         self.metricID = metricID
         self.chartType = chartType
+        self.processChangeIndices = processChangeIndices
     }
 
     public var body: some View {
@@ -60,11 +63,13 @@ public struct InteractiveChartView: View {
                 // Rendered chart
                 let specialIndices = Set(specialCauses.map { $0.dataPointIndex })
                 let timestamps: [Date?] = dataPoints.map { $0.timestamp }
+                let changeIndices = Set(processChangeIndices)
                 if let cgImage = try? ChartRenderer.renderFullChart(
                     result: result,
                     size: renderSize,
                     specialCauseIndices: specialIndices,
-                    timestamps: timestamps
+                    timestamps: timestamps,
+                    processChangeIndices: changeIndices
                 ) {
                     Image(decorative: cgImage, scale: renderScale)
                         .frame(width: geo.size.width, height: geo.size.height)
@@ -108,16 +113,23 @@ public struct InteractiveChartView: View {
 
     // MARK: - Tappable overlay
 
+    /// Invisible tap target over each data point. The rendered chart already
+    /// draws the markers — the overlay only provides hit-testing (and a subtle
+    /// ring on special causes so tappable SPCs are discoverable).
     private func tappableDot(at position: CGPoint, isSpecial: Bool, index: Int) -> some View {
         Button {
             handleTap(at: index)
         } label: {
             Circle()
-                .fill(isSpecial ? Color.red.opacity(0.3) : Color.blue.opacity(0.15))
-                .frame(width: isSpecial ? 30 : 22, height: isSpecial ? 30 : 22)
+                .fill(isSpecial ? Color.red.opacity(0.08) : Color.blue.opacity(0.05))
+                .frame(width: isSpecial ? 36 : 28, height: isSpecial ? 36 : 28)
+                .contentShape(Circle())
                 .overlay(
                     Circle()
-                        .stroke(isSpecial ? Color.red : Color.blue, lineWidth: 1.5)
+                        .stroke(
+                            isSpecial ? Color.red.opacity(0.6) : Color.blue.opacity(0.3),
+                            lineWidth: isSpecial ? 1.5 : 1.0
+                        )
                 )
         }
         .position(x: position.x, y: position.y)

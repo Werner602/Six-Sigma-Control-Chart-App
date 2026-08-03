@@ -52,7 +52,8 @@ public struct MetricDetailView: View {
                         dataPoints: viewModel.dataPoints,
                         store: viewModel.store,
                         metricID: viewModel.metricID,
-                        chartType: viewModel.suggestedChartType
+                        chartType: viewModel.suggestedChartType,
+                        processChangeIndices: viewModel.processChanges.map(\.dataPointIndex)
                     )
                     .frame(height: 350)
                     .padding(.horizontal)
@@ -206,6 +207,7 @@ struct ChartSettingsView: View {
 
     @ObservedObject var viewModel: MetricDetailViewModel
     @Environment(\.dismiss) private var dismiss
+    @State private var showingLogChange = false
 
     private var pointCount: Int { max(2, viewModel.dataPoints.count) }
 
@@ -228,6 +230,15 @@ struct ChartSettingsView: View {
                     }
 
                     if viewModel.calculationSettings.mode == .fromPoint {
+                        if let latest = viewModel.processChanges.last {
+                            Text("Baseline: point \(latest.dataPointIndex + 1)\(latest.note.isEmpty ? "" : " — \(latest.note)")")
+                                .font(.subheadline)
+                                .foregroundColor(.secondary)
+                        } else {
+                            Text("Log a process change below to set the baseline.")
+                                .font(.subheadline)
+                                .foregroundColor(.secondary)
+                        }
                         let fromBinding = Binding<Int>(
                             get: { viewModel.calculationSettings.windowSize + 1 },
                             set: { viewModel.calculationSettings.windowSize = $0 - 1 }
@@ -241,6 +252,40 @@ struct ChartSettingsView: View {
 
                     if viewModel.calculationSettings.mode == .frozen {
                         lockedLimitsSection
+                    }
+                }
+
+                Section {
+                    Button {
+                        showingLogChange = true
+                    } label: {
+                        Label("Log Process Change", systemImage: "arrow.triangle.branch")
+                    }
+                } footer: {
+                    Text("Log a process change to mark when the process changed. Control limits are re-calculated from that point onward and a line is drawn on the chart.")
+                }
+
+                if !viewModel.processChanges.isEmpty {
+                    Section("Process Changes") {
+                        ForEach(viewModel.processChanges.reversed()) { change in
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Point \(change.dataPointIndex + 1)")
+                                    .font(.subheadline).fontWeight(.semibold)
+                                if !change.note.isEmpty {
+                                    Text(change.note)
+                                        .font(.caption)
+                                        .foregroundColor(.secondary)
+                                }
+                                Text(change.createdAt.formatted(date: .abbreviated, time: .omitted))
+                                    .font(.caption2)
+                                    .foregroundColor(.secondary)
+                            }
+                        }
+                        .onDelete { offsets in
+                            for idx in offsets {
+                                viewModel.deleteProcessChange(viewModel.processChanges.reversed()[idx])
+                            }
+                        }
                     }
                 }
 
@@ -266,10 +311,28 @@ struct ChartSettingsView: View {
                 }
             }
             .onChange(of: viewModel.calculationSettings.mode) { _ in
+                // Sensible defaults when switching modes
+                switch viewModel.calculationSettings.mode {
+                case .lastN:
+                    if viewModel.calculationSettings.windowSize < 2 {
+                        viewModel.calculationSettings.windowSize = min(10, max(2, viewModel.dataPoints.count))
+                    }
+                case .fromPoint:
+                    if let latest = viewModel.processChanges.last {
+                        viewModel.calculationSettings.windowSize = latest.dataPointIndex
+                    } else if viewModel.calculationSettings.windowSize <= 0 {
+                        viewModel.calculationSettings.windowSize = max(0, viewModel.dataPoints.count / 2)
+                    }
+                default:
+                    break
+                }
                 viewModel.saveChartSettings()
             }
             .onChange(of: viewModel.calculationSettings.windowSize) { _ in
                 viewModel.saveChartSettings()
+            }
+            .sheet(isPresented: $showingLogChange) {
+                LogProcessChangeView(viewModel: viewModel)
             }
         }
     }
@@ -283,6 +346,62 @@ struct ChartSettingsView: View {
                 viewModel.unlockLimits()
             } label: {
                 Label("Unlock Limits", systemImage: "lock.open")
+            }
+        }
+    }
+}
+
+/// Small sheet to log a process change at a chosen point.
+struct LogProcessChangeView: View {
+
+    @ObservedObject var viewModel: MetricDetailViewModel
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var pointIndex: Int
+    @State private var note = ""
+
+    init(viewModel: MetricDetailViewModel) {
+        self.viewModel = viewModel
+        // Default to the most recent point
+        _pointIndex = State(initialValue: max(0, viewModel.dataPoints.count - 1))
+    }
+
+    private var pointCount: Int { max(1, viewModel.dataPoints.count) }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Stepper(
+                        "At point \(pointIndex + 1) of \(pointCount)",
+                        value: $pointIndex,
+                        in: 0...max(0, pointCount - 1)
+                    )
+                    TextField("Note (optional)", text: $note, axis: .vertical)
+                        .lineLimit(1...3)
+                } header: {
+                    Text("Process Change")
+                } footer: {
+                    Text("Control limits will be re-calculated using data from this point onward, and a dashed line marks the change on the chart.")
+                }
+            }
+            .navigationTitle("Log Process Change")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .primaryAction) {
+                    Button("Log") {
+                        viewModel.logProcessChange(
+                            at: pointIndex,
+                            note: note.trimmingCharacters(in: .whitespaces)
+                        )
+                        dismiss()
+                    }
+                }
             }
         }
     }

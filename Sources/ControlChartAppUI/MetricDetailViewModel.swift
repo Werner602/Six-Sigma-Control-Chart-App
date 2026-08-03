@@ -20,6 +20,7 @@ public final class MetricDetailViewModel: ObservableObject {
     @Published public var dataPoints: [DataPointRecord] = []
     @Published public var specialCauses: [SpecialCauseFlag] = []
     @Published public var specialCauseSummaries: [SpecialCauseSummaryRow] = []
+    @Published public var processChanges: [ProcessChangeRecord] = []
     @Published public var suggestedChartType: ChartType? = nil
     @Published public var calculationSettings = ChartCalculationSettings()
     @Published public var errorMessage: String? = nil
@@ -69,10 +70,43 @@ public final class MetricDetailViewModel: ObservableObject {
                 specialCauses = []
             }
             loadSpecialCauseSummaries()
+            loadProcessChanges()
         } catch {
             errorMessage = error.localizedDescription
         }
         isLoading = false
+    }
+
+    // MARK: - Process changes
+
+    private func loadProcessChanges() {
+        processChanges = (try? store.getProcessChanges(metricID: metricID)) ?? []
+        // When the baseline is the latest process change, keep the window in sync.
+        if calculationSettings.mode == .fromPoint, let latest = processChanges.last {
+            calculationSettings.windowSize = latest.dataPointIndex
+        }
+    }
+
+    /// Logs a process change: control limits are re-calculated from this point onward.
+    public func logProcessChange(at dataPointIndex: Int, note: String) {
+        do {
+            try store.createProcessChange(metricID: metricID, dataPointIndex: dataPointIndex, note: note)
+            // Re-baseline: switch to from-point mode using the new change.
+            calculationSettings.mode = .fromPoint
+            calculationSettings.windowSize = dataPointIndex
+            saveChartSettings()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    public func deleteProcessChange(_ change: ProcessChangeRecord) {
+        do {
+            try store.deleteProcessChange(id: change.id)
+            saveChartSettings()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
     }
 
     // MARK: - Chart calculation settings

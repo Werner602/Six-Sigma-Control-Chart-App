@@ -70,6 +70,15 @@ public struct NoteRecord: Equatable {
     public let createdAt: Foundation.Date
 }
 
+/// A logged process change: limits are re-calculated from this point onward.
+public struct ProcessChangeRecord: Equatable, Identifiable {
+    public let id: UUID
+    public let metricID: UUID
+    public let dataPointIndex: Int
+    public let note: String
+    public let createdAt: Foundation.Date
+}
+
 public enum DuckDBStoreError: Error {
     case connectionFailed
     case queryFailed(String)
@@ -210,6 +219,17 @@ public final class DuckDBControlChartStore {
             )
         """
         let _ = try connection.query(sql5)
+
+        let sql6 = """
+            CREATE TABLE IF NOT EXISTS process_changes (
+                id TEXT PRIMARY KEY,
+                metric_id TEXT NOT NULL,
+                data_point_index INTEGER NOT NULL,
+                note TEXT NOT NULL DEFAULT '',
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        """
+        let _ = try connection.query(sql6)
     }
 
 
@@ -580,6 +600,56 @@ public final class DuckDBControlChartStore {
 
     public func deleteInvestigation(id: UUID) throws {
         let _ = try connection.query("DELETE FROM investigations WHERE id = '\(id.uuidString)'")
+    }
+
+    // MARK: - Process changes
+
+    @discardableResult
+    public func createProcessChange(metricID: UUID, dataPointIndex: Int, note: String) throws -> UUID {
+        let id = UUID()
+        let escaped = note.replacingOccurrences(of: "'", with: "''")
+        let _ = try connection.query("""
+            INSERT INTO process_changes (id, metric_id, data_point_index, note)
+            VALUES ('\(id.uuidString)', '\(metricID.uuidString)', \(dataPointIndex), '\(escaped)')
+        """)
+        return id
+    }
+
+    public func getProcessChanges(metricID: UUID) throws -> [ProcessChangeRecord] {
+        let result = try connection.query("""
+            SELECT id, metric_id, data_point_index, note,
+                   strftime(created_at, '%Y-%m-%dT%H:%M:%S') || 'Z' as created_at
+            FROM process_changes WHERE metric_id = '\(metricID.uuidString)' ORDER BY data_point_index
+        """)
+        guard result.rowCount > 0 else { return [] }
+
+        let idCol = result[0].cast(to: String.self)
+        let metricIdCol = result[1].cast(to: String.self)
+        let indexCol = result[2].cast(to: Int.self)
+        let noteCol = result[3].cast(to: String.self)
+        let createdAtCol = result[4].cast(to: String.self)
+
+        var records: [ProcessChangeRecord] = []
+        for rowIdx in 0..<DBInt(result.rowCount) {
+            guard let idStr = idCol[rowIdx], let id = UUID(uuidString: idStr),
+                  let midStr = metricIdCol[rowIdx], let mid = UUID(uuidString: midStr),
+                  let index = indexCol[rowIdx],
+                  let dateStr = createdAtCol[rowIdx], let date = isoFormatter.date(from: dateStr) else {
+                throw DuckDBStoreError.unexpectedResult
+            }
+            records.append(ProcessChangeRecord(
+                id: id,
+                metricID: mid,
+                dataPointIndex: index,
+                note: noteCol[rowIdx] ?? "",
+                createdAt: date
+            ))
+        }
+        return records
+    }
+
+    public func deleteProcessChange(id: UUID) throws {
+        let _ = try connection.query("DELETE FROM process_changes WHERE id = '\(id.uuidString)'")
     }
 
     // MARK: - Notes

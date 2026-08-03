@@ -23,7 +23,10 @@ final class InvestigationViewModelTests: XCTestCase {
         vm.systemicLeg.leg.problem = "No procedure"
         vm.systemicLeg.leg.whys = ["1", "2", "3", "4", "5"]
         vm.systemicLeg.leg.rootCause = "No PM schedule"
-        vm.investigation.correctiveActions = ["Replace sensor", "Update PM"]
+        vm.investigation.correctiveActions = [
+            CorrectiveAction(text: "Replace sensor", owner: "Bob", email: "bob@example.com", dueDate: Date().addingTimeInterval(172_800)),
+            CorrectiveAction(text: "Update PM", owner: "Alice", email: "alice@example.com", dueDate: Date().addingTimeInterval(345_600)),
+        ]
 
         vm.save()
         XCTAssertNil(vm.errorMessage)
@@ -36,7 +39,12 @@ final class InvestigationViewModelTests: XCTestCase {
         XCTAssertEqual(vm2.failureLeg.leg.rootCause, "Trip setting")
         XCTAssertEqual(vm2.detectionLeg.leg.rootCause, "Sensor missing")
         XCTAssertEqual(vm2.systemicLeg.leg.rootCause, "No PM schedule")
-        XCTAssertEqual(vm2.investigation.correctiveActions, ["Replace sensor", "Update PM"])
+        XCTAssertEqual(vm2.investigation.correctiveActions.count, 2)
+        XCTAssertEqual(vm2.investigation.correctiveActions[0].text, "Replace sensor")
+        XCTAssertEqual(vm2.investigation.correctiveActions[0].owner, "Bob")
+        XCTAssertEqual(vm2.investigation.correctiveActions[0].email, "bob@example.com")
+        XCTAssertNotNil(vm2.investigation.correctiveActions[0].dueDate)
+        XCTAssertEqual(vm2.investigation.correctiveActions[1].text, "Update PM")
         XCTAssertTrue(vm2.isComplete)
     }
 

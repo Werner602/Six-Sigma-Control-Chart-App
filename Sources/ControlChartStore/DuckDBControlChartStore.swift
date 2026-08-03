@@ -47,6 +47,22 @@ public struct InvestigationRecord: Equatable {
     public let updatedAt: Foundation.Date
 }
 
+/// A search-list row: investigation joined with its special cause and metric.
+public struct InvestigationSummary: Equatable, Identifiable {
+    public let investigationID: UUID
+    public let specialCauseID: UUID
+    public let spcID: String
+    public let metricID: UUID
+    public let metricName: String
+    public let rule: String
+    public let isComplete: Bool
+    public let createdAt: Foundation.Date
+    public let updatedAt: Foundation.Date
+    public let content: String
+
+    public var id: UUID { investigationID }
+}
+
 public struct NoteRecord: Equatable {
     public let id: UUID
     public let dataPointID: UUID
@@ -487,6 +503,67 @@ public final class DuckDBControlChartStore {
             records.append(InvestigationRecord(id: id, specialCauseID: scID, tier: tierEnum, content: content, isComplete: isComplete, createdAt: date, updatedAt: upd))
         }
         return records
+    }
+
+    /// All investigations across all metrics, joined with their special cause
+    /// and metric (for the searchable investigations list).
+    public func getAllInvestigationSummaries() throws -> [InvestigationSummary] {
+        let result = try connection.query("""
+            SELECT inv.id, inv.special_cause_id, sc.spc_id, m.id, m.name, sc.rule_violated,
+                   inv.is_complete,
+                   strftime(inv.created_at, '%Y-%m-%dT%H:%M:%S') || 'Z' as created_at,
+                   strftime(inv.updated_at, '%Y-%m-%dT%H:%M:%S') || 'Z' as updated_at,
+                   inv.content
+            FROM investigations inv
+            JOIN special_causes sc ON inv.special_cause_id = sc.id
+            JOIN metrics m ON sc.metric_id = m.id
+            ORDER BY inv.updated_at DESC
+        """)
+        guard result.rowCount > 0 else { return [] }
+
+        let invIdCol = result[0].cast(to: String.self)
+        let scIdCol = result[1].cast(to: String.self)
+        let spcIdCol = result[2].cast(to: String.self)
+        let metricIdCol = result[3].cast(to: String.self)
+        let metricNameCol = result[4].cast(to: String.self)
+        let ruleCol = result[5].cast(to: String.self)
+        let completeCol = result[6].cast(to: Bool.self)
+        let createdAtCol = result[7].cast(to: String.self)
+        let updatedAtCol = result[8].cast(to: String.self)
+        let contentCol = result[9].cast(to: String.self)
+
+        var summaries: [InvestigationSummary] = []
+        for rowIdx in 0..<DBInt(result.rowCount) {
+            guard let invIdStr = invIdCol[rowIdx], let invID = UUID(uuidString: invIdStr),
+                  let scStr = scIdCol[rowIdx], let scID = UUID(uuidString: scStr),
+                  let spcID = spcIdCol[rowIdx],
+                  let midStr = metricIdCol[rowIdx], let mid = UUID(uuidString: midStr),
+                  let metricName = metricNameCol[rowIdx],
+                  let rule = ruleCol[rowIdx],
+                  let isComplete = completeCol[rowIdx],
+                  let dateStr = createdAtCol[rowIdx], let date = isoFormatter.date(from: dateStr),
+                  let updStr = updatedAtCol[rowIdx], let upd = isoFormatter.date(from: updStr),
+                  let content = contentCol[rowIdx] else {
+                throw DuckDBStoreError.unexpectedResult
+            }
+            summaries.append(InvestigationSummary(
+                investigationID: invID,
+                specialCauseID: scID,
+                spcID: spcID,
+                metricID: mid,
+                metricName: metricName,
+                rule: rule,
+                isComplete: isComplete,
+                createdAt: date,
+                updatedAt: upd,
+                content: content
+            ))
+        }
+        return summaries
+    }
+
+    public func deleteInvestigation(id: UUID) throws {
+        let _ = try connection.query("DELETE FROM investigations WHERE id = '\(id.uuidString)'")
     }
 
     // MARK: - Notes

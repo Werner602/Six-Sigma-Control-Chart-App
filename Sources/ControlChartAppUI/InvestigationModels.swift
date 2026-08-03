@@ -21,24 +21,76 @@ public struct FiveWhyLeg: Codable, Equatable {
     }
 }
 
+/// A corrective action with ownership and a due date, recorded against an
+/// email address so reminders can be sent in future.
+public struct CorrectiveAction: Codable, Equatable, Identifiable {
+    public var id: UUID
+    public var text: String
+    public var owner: String
+    public var email: String
+    public var dueDate: Date?
+
+    public init(
+        id: UUID = UUID(),
+        text: String = "",
+        owner: String = "",
+        email: String = "",
+        dueDate: Date? = nil
+    ) {
+        self.id = id
+        self.text = text
+        self.owner = owner
+        self.email = email
+        self.dueDate = dueDate
+    }
+
+    public var hasValidEmail: Bool {
+        let trimmed = email.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.contains("@"), trimmed.contains("."), trimmed.count >= 5 else { return false }
+        return true
+    }
+}
+
 /// The three legs of a 5-Why RCA investigation.
 public struct ThreeLeggedFiveWhy: Codable, Equatable {
     public var failure: FiveWhyLeg       // Why did it happen?
     public var detection: FiveWhyLeg     // Why wasn't it detected?
     public var systemic: FiveWhyLeg      // Why did the system allow it?
 
-    public var correctiveActions: [String]
+    public var correctiveActions: [CorrectiveAction]
 
     public init(
         failure: FiveWhyLeg = FiveWhyLeg(),
         detection: FiveWhyLeg = FiveWhyLeg(),
         systemic: FiveWhyLeg = FiveWhyLeg(),
-        correctiveActions: [String] = []
+        correctiveActions: [CorrectiveAction] = []
     ) {
         self.failure = failure
         self.detection = detection
         self.systemic = systemic
         self.correctiveActions = correctiveActions
+    }
+
+    // MARK: Codable (backward compatible with legacy `[String]` actions)
+
+    private enum CodingKeys: String, CodingKey {
+        case failure, detection, systemic, correctiveActions
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        failure = try container.decodeIfPresent(FiveWhyLeg.self, forKey: .failure) ?? FiveWhyLeg()
+        detection = try container.decodeIfPresent(FiveWhyLeg.self, forKey: .detection) ?? FiveWhyLeg()
+        systemic = try container.decodeIfPresent(FiveWhyLeg.self, forKey: .systemic) ?? FiveWhyLeg()
+
+        if let structured = try? container.decodeIfPresent([CorrectiveAction].self, forKey: .correctiveActions) {
+            correctiveActions = structured
+        } else if let legacy = try? container.decodeIfPresent([String].self, forKey: .correctiveActions) {
+            // Older versions stored actions as plain strings — migrate them.
+            correctiveActions = legacy.map { CorrectiveAction(text: $0) }
+        } else {
+            correctiveActions = []
+        }
     }
 
     public var isComplete: Bool {
@@ -48,6 +100,10 @@ public struct ThreeLeggedFiveWhy: Codable, Equatable {
     public func toJSONString() -> String {
         let encoder = JSONEncoder()
         encoder.outputFormatting = .prettyPrinted
+        encoder.dateEncodingStrategy = .custom { date, encoder in
+            var container = encoder.singleValueContainer()
+            try container.encode(Self.investigationDateFormatter.string(from: date))
+        }
         guard let data = try? encoder.encode(self),
               let json = String(data: data, encoding: .utf8) else {
             return "{}"
@@ -56,12 +112,33 @@ public struct ThreeLeggedFiveWhy: Codable, Equatable {
     }
 
     public static func fromJSONString(_ json: String) -> ThreeLeggedFiveWhy {
-        guard let data = json.data(using: .utf8),
-              let result = try? JSONDecoder().decode(ThreeLeggedFiveWhy.self, from: data) else {
+        guard let data = json.data(using: .utf8) else { return ThreeLeggedFiveWhy() }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .custom { decoder in
+            let container = try decoder.singleValueContainer()
+            let string = try container.decode(String.self)
+            if let date = investigationDateFormatter.date(from: string) {
+                return date
+            }
+            // Fall back to whole-second ISO8601 (older data)
+            let wholeSecond = ISO8601DateFormatter()
+            if let date = wholeSecond.date(from: string) {
+                return date
+            }
+            throw DecodingError.dataCorruptedError(in: container, debugDescription: "Unparseable date: \(string)")
+        }
+        guard let result = try? decoder.decode(ThreeLeggedFiveWhy.self, from: data) else {
             return ThreeLeggedFiveWhy()
         }
         return result
     }
+
+    /// ISO8601 with fractional seconds (lossless date round-trip).
+    private static let investigationDateFormatter: ISO8601DateFormatter = {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter
+    }()
 }
 
 /// ViewModel for a single leg of the 5-Why investigation.

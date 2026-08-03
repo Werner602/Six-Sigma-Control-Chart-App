@@ -47,7 +47,7 @@ final class InvestigationModelTests: XCTestCase {
             failure: fullLeg(),
             detection: fullLeg(),
             systemic: fullLeg(),
-            correctiveActions: ["Replace pump", "Add inspection"]
+            correctiveActions: [CorrectiveAction(text: "Replace pump"), CorrectiveAction(text: "Add inspection")]
         )
         XCTAssertTrue(inv.isComplete)
     }
@@ -65,13 +65,38 @@ final class InvestigationModelTests: XCTestCase {
             failure: fullLeg(),
             detection: fullLeg(),
             systemic: fullLeg(),
-            correctiveActions: ["Action 1"]
+            correctiveActions: [CorrectiveAction(text: "Action 1", owner: "Werner", email: "w@example.com", dueDate: Date(timeIntervalSince1970: 1_750_000_000 + 86_400))]
         )
 
         let json = original.toJSONString()
         let restored = ThreeLeggedFiveWhy.fromJSONString(json)
 
         XCTAssertEqual(original, restored)
+    }
+
+    func test_legacyStringActions_areMigrated() {
+        // Older app versions stored actions as plain strings.
+        let legacyJSON = """
+        {
+          "failure": {"problem": "", "whys": ["", "", "", "", ""], "rootCause": ""},
+          "detection": {"problem": "", "whys": ["", "", "", "", ""], "rootCause": ""},
+          "systemic": {"problem": "", "whys": ["", "", "", "", ""], "rootCause": ""},
+          "correctiveActions": ["Replace pump", "Add inspection"]
+        }
+        """
+
+        let inv = ThreeLeggedFiveWhy.fromJSONString(legacyJSON)
+        XCTAssertEqual(inv.correctiveActions.count, 2)
+        XCTAssertEqual(inv.correctiveActions[0].text, "Replace pump")
+        XCTAssertEqual(inv.correctiveActions[0].owner, "")
+        XCTAssertEqual(inv.correctiveActions[0].email, "")
+        XCTAssertNil(inv.correctiveActions[0].dueDate)
+    }
+
+    func test_actionEmailValidation() {
+        XCTAssertTrue(CorrectiveAction(text: "x", owner: "", email: "werner@example.com").hasValidEmail)
+        XCTAssertFalse(CorrectiveAction(text: "x", owner: "", email: "not-an-email").hasValidEmail)
+        XCTAssertFalse(CorrectiveAction(text: "x", owner: "", email: "").hasValidEmail)
     }
 
     func test_jsonRoundTrip_fromEmptyJSON() {

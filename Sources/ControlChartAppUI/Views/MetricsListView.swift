@@ -44,6 +44,14 @@ public struct MetricsListView: View {
             .navigationTitle("Control Charts")
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
+                    NavigationLink {
+                        InvestigationsListView(store: viewModel.store)
+                    } label: {
+                        Image(systemName: "list.bullet.clipboard")
+                    }
+                    .accessibilityLabel("Investigations")
+                }
+                ToolbarItem(placement: .primaryAction) {
                     Button(action: { showingNewMetric = true }) {
                         Image(systemName: "plus")
                     }

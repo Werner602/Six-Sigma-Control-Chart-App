@@ -13,6 +13,7 @@ public struct InteractiveChartView: View {
     let dataPoints: [DataPointRecord]
     let store: DuckDBControlChartStore
     let metricID: UUID
+    let chartType: ChartType?
 
     @State private var pointNotes: [NoteRecord] = []
     @State private var investigationError: String?
@@ -38,18 +39,22 @@ public struct InteractiveChartView: View {
         specialCauses: [SpecialCauseFlag],
         dataPoints: [DataPointRecord],
         store: DuckDBControlChartStore,
-        metricID: UUID
+        metricID: UUID,
+        chartType: ChartType? = nil
     ) {
         self.result = result
         self.specialCauses = specialCauses
         self.dataPoints = dataPoints
         self.store = store
         self.metricID = metricID
+        self.chartType = chartType
     }
 
     public var body: some View {
         GeometryReader { geo in
             let layout = ChartLayout(result: result, chartRect: individualsChartRect(from: geo.size))
+            let renderScale = Self.displayScale
+            let renderSize = CGSize(width: geo.size.width * renderScale, height: geo.size.height * renderScale)
 
             ZStack(alignment: .topLeading) {
                 // Rendered chart
@@ -57,13 +62,22 @@ public struct InteractiveChartView: View {
                 let timestamps: [Date?] = dataPoints.map { $0.timestamp }
                 if let cgImage = try? ChartRenderer.renderFullChart(
                     result: result,
-                    size: geo.size,
+                    size: renderSize,
                     specialCauseIndices: specialIndices,
                     timestamps: timestamps
                 ) {
-                    Image(decorative: cgImage, scale: 1.0)
+                    Image(decorative: cgImage, scale: renderScale)
                         .frame(width: geo.size.width, height: geo.size.height)
                 }
+
+                // Chart type badge
+                Text(chartType?.displayName ?? "I-MR")
+                    .font(.caption2.weight(.bold))
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 3)
+                    .background(Color.gray.opacity(0.15))
+                    .cornerRadius(6)
+                    .padding(8)
 
                 // Tappable overlays on individuals chart data points
                 ForEach(Array(layout.dataPointPositions.enumerated()), id: \.offset) { idx, pos in
@@ -80,6 +94,16 @@ public struct InteractiveChartView: View {
                 investigationSheet(spc: spc)
             }
         }
+    }
+
+    /// Renders the chart bitmap at the display's pixel density so markers
+    /// stay crisp and pixel-perfect on retina devices.
+    private static var displayScale: CGFloat {
+        #if os(iOS)
+        return UIScreen.main.scale
+        #else
+        return 1.0
+        #endif
     }
 
     // MARK: - Tappable overlay

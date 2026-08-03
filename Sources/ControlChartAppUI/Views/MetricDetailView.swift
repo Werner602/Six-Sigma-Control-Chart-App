@@ -10,6 +10,7 @@ public struct MetricDetailView: View {
     @State private var showingDataTable = false
     @State private var showingCSVImport = false
     @State private var showingExport = false
+    @State private var showingChartSettings = false
     @State private var selectedSPC: SpecialCauseFlag? = nil
 
     public init(metricID: UUID, metricName: String, metricUnit: String, store: DuckDBControlChartStore) {
@@ -35,6 +36,11 @@ public struct MetricDetailView: View {
                     Text("\(viewModel.dataPoints.count) points")
                         .font(.subheadline)
                         .foregroundColor(.secondary)
+                    if viewModel.calculationSettings.mode != .all {
+                        Text("· \(viewModel.calculationSettings.mode.displayName)")
+                            .font(.subheadline)
+                            .foregroundColor(.orange)
+                    }
                 }
                 .padding(.horizontal)
 
@@ -45,7 +51,8 @@ public struct MetricDetailView: View {
                         specialCauses: viewModel.specialCauses,
                         dataPoints: viewModel.dataPoints,
                         store: viewModel.store,
-                        metricID: viewModel.metricID
+                        metricID: viewModel.metricID,
+                        chartType: viewModel.suggestedChartType
                     )
                     .frame(height: 350)
                     .padding(.horizontal)
@@ -94,6 +101,9 @@ public struct MetricDetailView: View {
                 Button(action: { showingCSVImport = true }) {
                     Image(systemName: "doc.badge.plus")
                 }
+                Button(action: { showingChartSettings = true }) {
+                    Image(systemName: "slider.horizontal.3")
+                }
                 Button(action: { showingDataEntry = true }) {
                     Image(systemName: "plus")
                 }
@@ -126,6 +136,9 @@ public struct MetricDetailView: View {
                 viewModel.loadData()
             }
         }
+        .sheet(isPresented: $showingChartSettings) {
+            ChartSettingsView(viewModel: viewModel)
+        }
         .sheet(item: $selectedSPC) { spc in
             let specialCauseID = viewModel.findOrCreateSpecialCause(for: spc) ?? UUID()
             FiveWhyView(
@@ -144,39 +157,134 @@ public struct MetricDetailView: View {
                 .font(.headline)
                 .foregroundColor(.orange)
 
-            ForEach(viewModel.specialCauses.prefix(5)) { spc in
+            ForEach(viewModel.specialCauseSummaries) { row in
                 Button {
-                    selectedSPC = spc
+                    selectedSPC = SpecialCauseFlag(
+                        spcID: row.spcID,
+                        dataPointIndex: row.dataPointIndex,
+                        value: row.value,
+                        rule: row.rule
+                    )
                 } label: {
-                    HStack {
-                        Text(spc.spcID)
+                    HStack(alignment: .top, spacing: 8) {
+                        Text(row.spcID)
                             .font(.caption).fontWeight(.bold)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
                             .background(Color.red.opacity(0.1))
                             .cornerRadius(4)
-                        Text(spc.rule)
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                            .lineLimit(1)
+                        VStack(alignment: .leading, spacing: 2) {
+                            if !row.basicCause.isEmpty {
+                                Text(row.basicCause)
+                                    .font(.subheadline)
+                                    .lineLimit(2)
+                            } else {
+                                Text(row.rule)
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                                    .lineLimit(1)
+                            }
+                            Text("\(row.rule) · \(row.value, specifier: "%.2f")")
+                                .font(.caption2)
+                                .foregroundColor(.secondary)
+                        }
                         Spacer()
-                        Text("\(spc.value, specifier: "%.2f")")
-                            .font(.caption)
                     }
                 }
                 .buttonStyle(.plain)
-            }
-
-            if viewModel.specialCauses.count > 5 {
-                Text("+ \(viewModel.specialCauses.count - 5) more...")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
             }
         }
         .padding()
         .background(Color.orange.opacity(0.05))
         .cornerRadius(8)
         .padding(.horizontal)
+    }
+}
+
+/// Sheet for configuring how control limits are calculated.
+struct ChartSettingsView: View {
+
+    @ObservedObject var viewModel: MetricDetailViewModel
+    @Environment(\.dismiss) private var dismiss
+
+    private var pointCount: Int { max(2, viewModel.dataPoints.count) }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Control Limit Calculation") {
+                    Picker("Calculate from", selection: $viewModel.calculationSettings.mode) {
+                        ForEach(ChartCalculationMode.allCases, id: \.self) { mode in
+                            Text(mode.displayName).tag(mode)
+                        }
+                    }
+
+                    if viewModel.calculationSettings.mode == .lastN {
+                        Stepper(
+                            "Use last \(viewModel.calculationSettings.windowSize) points",
+                            value: $viewModel.calculationSettings.windowSize,
+                            in: 2...pointCount
+                        )
+                    }
+
+                    if viewModel.calculationSettings.mode == .fromPoint {
+                        let fromBinding = Binding<Int>(
+                            get: { viewModel.calculationSettings.windowSize + 1 },
+                            set: { viewModel.calculationSettings.windowSize = $0 - 1 }
+                        )
+                        Stepper(
+                            "Re-calculate from point \(fromBinding.wrappedValue)",
+                            value: fromBinding,
+                            in: 1...max(1, pointCount - 1)
+                        )
+                    }
+
+                    if viewModel.calculationSettings.mode == .frozen {
+                        lockedLimitsSection
+                    }
+                }
+
+                if viewModel.calculationSettings.mode != .frozen {
+                    Section {
+                        Button {
+                            viewModel.lockCurrentLimits()
+                        } label: {
+                            Label("Lock Current Limits", systemImage: "lock.fill")
+                        }
+                    } footer: {
+                        Text("Locking freezes the centre line and control limits so new data points are compared against them instead of recalculating.")
+                    }
+                }
+            }
+            .navigationTitle("Chart Calculation")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+            .onChange(of: viewModel.calculationSettings.mode) { _ in
+                viewModel.saveChartSettings()
+            }
+            .onChange(of: viewModel.calculationSettings.windowSize) { _ in
+                viewModel.saveChartSettings()
+            }
+        }
+    }
+
+    private var lockedLimitsSection: some View {
+        Section("Locked Limits") {
+            LabeledContent("Centre line", value: String(format: "%.3f", viewModel.calculationSettings.lockedCL ?? 0))
+            LabeledContent("UCL", value: String(format: "%.3f", viewModel.calculationSettings.lockedUCL ?? 0))
+            LabeledContent("LCL", value: String(format: "%.3f", viewModel.calculationSettings.lockedLCL ?? 0))
+            Button(role: .destructive) {
+                viewModel.unlockLimits()
+            } label: {
+                Label("Unlock Limits", systemImage: "lock.open")
+            }
+        }
     }
 }
 

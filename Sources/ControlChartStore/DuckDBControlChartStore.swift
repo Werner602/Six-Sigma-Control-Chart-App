@@ -160,6 +160,9 @@ public final class DuckDBControlChartStore {
             )
         """
         let _ = try connection.query(sql1)
+        // Migration: settings column for control-limit calculation (older DBs lack it).
+        // DuckDB does not support constraints on added columns — NULL is handled by the reader.
+        let _ = try connection.query("ALTER TABLE metrics ADD COLUMN IF NOT EXISTS settings TEXT")
 
         let sql2 = """
             CREATE TABLE IF NOT EXISTS data_points (
@@ -329,6 +332,19 @@ public final class DuckDBControlChartStore {
         let result = try connection.query("SELECT COUNT(*) as cnt FROM metrics")
         guard result.rowCount > 0 else { return 0 }
         return result[0].cast(to: Int.self)[0] ?? 0
+    }
+
+    // MARK: - Chart calculation settings
+
+    public func getChartSettingsJSON(metricID: UUID) throws -> String {
+        let result = try connection.query("SELECT settings FROM metrics WHERE id = '\(metricID.uuidString)'")
+        guard result.rowCount > 0 else { return "{}" }
+        return result[0].cast(to: String.self)[0] ?? "{}"
+    }
+
+    public func setChartSettingsJSON(metricID: UUID, json: String) throws {
+        let escaped = json.replacingOccurrences(of: "'", with: "''")
+        let _ = try connection.query("UPDATE metrics SET settings = '\(escaped)' WHERE id = '\(metricID.uuidString)'")
     }
 
     public func getAllMetrics() throws -> [MetricRecord] {

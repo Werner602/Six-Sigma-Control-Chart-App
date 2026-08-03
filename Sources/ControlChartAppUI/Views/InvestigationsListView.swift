@@ -75,6 +75,10 @@ struct InvestigationRow: View {
         ThreeLeggedFiveWhy.fromJSONString(summary.content).correctiveActions
     }
 
+    private var basicCause: String {
+        ThreeLeggedFiveWhy.fromJSONString(summary.content).failure.rootCause
+    }
+
     private var overdueCount: Int {
         let now = Date()
         return actions.filter { action in
@@ -99,8 +103,19 @@ struct InvestigationRow: View {
                 statusBadge
             }
 
+            if !basicCause.isEmpty {
+                Text(basicCause)
+                    .font(.subheadline)
+                    .lineLimit(2)
+            } else {
+                Text(summary.rule)
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .lineLimit(1)
+            }
+
             Text(summary.rule)
-                .font(.caption)
+                .font(.caption2)
                 .foregroundColor(.secondary)
                 .lineLimit(1)
 

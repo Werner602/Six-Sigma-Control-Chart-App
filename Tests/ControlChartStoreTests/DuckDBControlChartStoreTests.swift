@@ -70,4 +70,37 @@ final class DuckDBControlChartStoreTests: XCTestCase {
 
         XCTAssertTrue(points.isEmpty)
     }
+
+    func test_chartSettingsJSON_roundTrip() throws {
+        let store = try DuckDBControlChartStore(inMemory: true)
+        try store.createTablesIfNeeded()
+        let metricID = try store.createMetric(name: "Limits", unit: "")
+
+        // Fresh metric → default settings
+        XCTAssertEqual(try store.getChartSettingsJSON(metricID: metricID), "{}")
+
+        let json = "{\"mode\":\"frozen\",\"windowSize\":0,\"lockedCL\":5,\"lockedUCL\":9,\"lockedLCL\":1}"
+        try store.setChartSettingsJSON(metricID: metricID, json: json)
+        XCTAssertEqual(try store.getChartSettingsJSON(metricID: metricID), json)
+    }
+
+    func test_chartSettingsJSON_survivesReopen() throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("cc-settings-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let fileURL = dir.appendingPathComponent("control_chart.duckdb")
+
+        let metricID: UUID
+        do {
+            let store = try DuckDBControlChartStore(at: fileURL)
+            try store.createTablesIfNeeded()
+            metricID = try store.createMetric(name: "Persist", unit: "")
+            try store.setChartSettingsJSON(metricID: metricID, json: "{\"mode\":\"lastN\",\"windowSize\":7}")
+        }
+        // Reopen the file
+        let store2 = try DuckDBControlChartStore(at: fileURL)
+        try store2.createTablesIfNeeded()
+        XCTAssertEqual(try store2.getChartSettingsJSON(metricID: metricID), "{\"mode\":\"lastN\",\"windowSize\":7}")
+    }
 }
